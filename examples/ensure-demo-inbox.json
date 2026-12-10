@@ -1,0 +1,55 @@
+{
+  "name": "MailSlurp | Provision the inbound demo inbox",
+  "nodes": [
+    {
+      "id": "cdbda0d9-4434-5ce1-883c-52a415c46f15",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d6828702-5f68-598b-b865-733a302c22d4",
+      "name": "Find or create the named inbox",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "inbox",
+        "operation": "ensureInbox",
+        "inboxName": "n8n invoice demo",
+        "expiresInMinutes": 0
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "Find or create the named inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

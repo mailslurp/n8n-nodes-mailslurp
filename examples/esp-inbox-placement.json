@@ -1,0 +1,302 @@
+{
+  "name": "MailSlurp | Test inbox placement through your ESP",
+  "nodes": [
+    {
+      "id": "cdbda0d9-4434-5ce1-883c-52a415c46f15",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "97ab8407-e276-5a2a-a6ed-4d591afc2764",
+      "name": "ESP settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const fromEmail = 'REPLACE_WITH_YOUR_VERIFIED_SENDER';\nif (!fromEmail.includes('@')) throw new Error('Set the verified ESP sender in ESP settings first.');\nreturn [{ json: {\n  fromEmail,\n  subject: 'MailSlurp quality check',\n  html: '<h1>Campaign preview</h1><p>Replace with your campaign HTML.</p>',\n} }];"
+      }
+    },
+    {
+      "id": "a8a6efb1-8eac-581f-aad2-a4c1e23d9082",
+      "name": "Prepare placement test",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "placement",
+        "operation": "preparePlacement",
+        "senderDomain": "={{ $json.fromEmail.split('@')[1] }}",
+        "fromEmail": "={{ $json.fromEmail }}",
+        "segment": "ALL_INBOXES"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "af88a17a-3cbe-5606-b6fa-077b7b180f8e",
+      "name": "Send from ESP",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('ESP settings').first().json.fromEmail }}",
+        "toEmail": "={{ $json.seedAddresses.join(', ') }}",
+        "subject": "={{ $('ESP settings').first().json.subject + ' ' + $json.trackingToken }}",
+        "emailFormat": "html",
+        "html": "={{ $('ESP settings').first().json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "ESP_SMTP_CREDENTIAL",
+          "name": "Your ESP SMTP"
+        }
+      }
+    },
+    {
+      "id": "0353f541-6b43-57da-b5f4-f6772940a113",
+      "name": "Check SMTP accepted every seed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const seeds = $(\"Prepare placement test\").first().json.seedAddresses;\nconst acceptance = $input.first().json;\nconst accepted = new Set((acceptance.accepted ?? []).map((address) => String(address).toLowerCase()));\nif (!seeds.length || seeds.some((address) => !accepted.has(address.toLowerCase()))) {\n  throw new Error(\"SMTP did not accept every placement test recipient.\");\n}\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "52f2f3d1-f1e2-5884-900c-0c234c26109f",
+      "name": "Confirm ESP accepted the send",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "placement",
+        "operation": "confirmPlacement",
+        "testId": "={{ $('Prepare placement test').first().json.id }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "7a1316ea-dc50-5d55-8ad9-6eb425751b7a",
+      "name": "Wait for seed observations",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 75,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "a9839cf5-f12b-5a85-bc4e-6e8ff985cd0d",
+      "name": "Check placement status",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "resource": "placement",
+        "operation": "getPlacement",
+        "testId": "={{ $('Prepare placement test').first().json.id }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "a7d7df96-3b28-5218-986f-ac0af22fa012",
+      "name": "Finished or poll limit reached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ ['COMPLETE', 'COMPLETED', 'TIMED_OUT', 'CANCELLED', 'FAILED'].includes($json.status) || $runIndex >= 20 }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b4bec406-785f-50ec-af01-a257c5784ea4",
+      "name": "Get available placement results",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        -80
+      ],
+      "parameters": {
+        "resource": "placement",
+        "operation": "getPlacementResults",
+        "testId": "={{ $('Prepare placement test').first().json.id }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "ESP settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ESP settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare placement test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare placement test": {
+      "main": [
+        [
+          {
+            "node": "Send from ESP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send from ESP": {
+      "main": [
+        [
+          {
+            "node": "Check SMTP accepted every seed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm ESP accepted the send": {
+      "main": [
+        [
+          {
+            "node": "Wait for seed observations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for seed observations": {
+      "main": [
+        [
+          {
+            "node": "Check placement status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check placement status": {
+      "main": [
+        [
+          {
+            "node": "Finished or poll limit reached?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished or poll limit reached?": {
+      "main": [
+        [
+          {
+            "node": "Get available placement results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for seed observations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check SMTP accepted every seed": {
+      "main": [
+        [
+          {
+            "node": "Confirm ESP accepted the send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

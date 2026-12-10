@@ -1,0 +1,175 @@
+{
+  "name": "MailSlurp | Send and receive using HTTP Request",
+  "nodes": [
+    {
+      "id": "cdbda0d9-4434-5ce1-883c-52a415c46f15",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "978aa1de-aa25-5753-b8c7-f52338439e2f",
+      "name": "Create temporary inbox via HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "https://api.mailslurp.com/inboxes/withOptions",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name: \"n8n HTTP example \" + $execution.id, expiresIn: 900000}) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MAILSLURP_HEADER_AUTH",
+          "name": "MailSlurp Header Auth"
+        }
+      }
+    },
+    {
+      "id": "a7ed1c11-341d-5989-94f2-f921ff241a14",
+      "name": "Send fixture via HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "={{ \"https://api.mailslurp.com/inboxes/\" + $json.id + \"/confirm\" }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({to: [$json.emailAddress], subject: \"n8n HTTP example \" + $execution.id, body: \"MailSlurp HTTP Request example.\"}) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MAILSLURP_HEADER_AUTH",
+          "name": "MailSlurp Header Auth"
+        }
+      }
+    },
+    {
+      "id": "b2479797-fdda-5d8d-97b3-afeeefe49493",
+      "name": "Wait for matching email via HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "={{ \"https://api.mailslurp.com/waitForMatchingEmails?\" + \"inboxId=\" + $(\"Create temporary inbox via HTTP\").first().json.id + \"&count=1&timeout=25000&since=\" + encodeURIComponent($(\"Create temporary inbox via HTTP\").first().json.createdAt) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({matches: [{field: \"SUBJECT\", should: \"CONTAIN\", value: \"n8n HTTP example \" + $execution.id}]}) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MAILSLURP_HEADER_AUTH",
+          "name": "MailSlurp Header Auth"
+        }
+      }
+    },
+    {
+      "id": "b7a7b277-6884-5ab4-93cf-fdd4274be82a",
+      "name": "Read email via HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "GET",
+        "url": "={{ \"https://api.mailslurp.com/emails/\" + $json.id }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MAILSLURP_HEADER_AUTH",
+          "name": "MailSlurp Header Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "Create temporary inbox via HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create temporary inbox via HTTP": {
+      "main": [
+        [
+          {
+            "node": "Send fixture via HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send fixture via HTTP": {
+      "main": [
+        [
+          {
+            "node": "Wait for matching email via HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for matching email via HTTP": {
+      "main": [
+        [
+          {
+            "node": "Read email via HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

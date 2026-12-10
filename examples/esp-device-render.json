@@ -1,0 +1,394 @@
+{
+  "name": "MailSlurp | Render and audit an ESP email",
+  "nodes": [
+    {
+      "id": "cdbda0d9-4434-5ce1-883c-52a415c46f15",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "97ab8407-e276-5a2a-a6ed-4d591afc2764",
+      "name": "ESP settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const fromEmail = 'REPLACE_WITH_YOUR_VERIFIED_SENDER';\nif (!fromEmail.includes('@')) throw new Error('Set the verified ESP sender in ESP settings first.');\nreturn [{ json: {\n  fromEmail,\n  subject: 'MailSlurp quality check',\n  html: '<h1>Campaign preview</h1><p>Replace with your campaign HTML.</p>',\n} }];"
+      }
+    },
+    {
+      "id": "289be1a5-960d-5772-8470-70714a9fd730",
+      "name": "Create render address",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "render",
+        "operation": "createRenderAddress",
+        "targetKeys": "apple_mail_macos",
+        "qa": true
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "af88a17a-3cbe-5606-b6fa-077b7b180f8e",
+      "name": "Send from ESP",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('ESP settings').first().json.fromEmail }}",
+        "toEmail": "={{ $json.emailAddress }}",
+        "subject": "={{ $('ESP settings').first().json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $('ESP settings').first().json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "ESP_SMTP_CREDENTIAL",
+          "name": "Your ESP SMTP"
+        }
+      }
+    },
+    {
+      "id": "036263d6-5140-59eb-9387-779fc443f39d",
+      "name": "Wait for ingest",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 75,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "d6b7778e-1ae7-55c5-bf78-82ff5a17bad7",
+      "name": "Find render run",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "render",
+        "operation": "getRenderAddress",
+        "sessionId": "={{ $('Create render address').first().json.sessionId }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "2ce51fe7-b9b8-5f08-b991-4383ccb79575",
+      "name": "Ingest finished or poll limit reached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ ['RUN_CREATED', 'EXPIRED', 'FAILED'].includes($json.status) || $runIndex >= 8 }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "41b24f59-676b-5d88-b407-1ac23d858714",
+      "name": "Render run exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.status === 'RUN_CREATED' && !!$json.runId }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "81857d5b-1ec6-5234-970e-8035a5cc1206",
+      "name": "Ingest stopped",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "errorMessage": "={{ $json.latestError || 'MailSlurp render ingest stopped at ' + $json.status }}"
+      }
+    },
+    {
+      "id": "df24edb5-c49b-5b01-af46-9359f7504d32",
+      "name": "Wait for client screenshots",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        -120
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 75,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "2c98090f-ceb0-5e26-9e64-09ef9ef657de",
+      "name": "Check render status",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        -120
+      ],
+      "parameters": {
+        "resource": "render",
+        "operation": "getRender",
+        "renderId": "={{ $json.runId }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "be3e0a7c-390f-568d-86c2-7c05ced8ae75",
+      "name": "Render finished or poll limit reached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ ['COMPLETE', 'FAILED'].includes($json.status) || $runIndex >= 12 }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1b4a69b7-1a7e-594d-8ef5-cc5e67ffbdbc",
+      "name": "Get screenshots and QA",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        -180
+      ],
+      "parameters": {
+        "resource": "render",
+        "operation": "getRenderResults",
+        "renderId": "={{ $json.runId }}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "ESP settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ESP settings": {
+      "main": [
+        [
+          {
+            "node": "Create render address",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create render address": {
+      "main": [
+        [
+          {
+            "node": "Send from ESP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send from ESP": {
+      "main": [
+        [
+          {
+            "node": "Wait for ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for ingest": {
+      "main": [
+        [
+          {
+            "node": "Find render run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find render run": {
+      "main": [
+        [
+          {
+            "node": "Ingest finished or poll limit reached?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest finished or poll limit reached?": {
+      "main": [
+        [
+          {
+            "node": "Render run exists?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render run exists?": {
+      "main": [
+        [
+          {
+            "node": "Wait for client screenshots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ingest stopped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for client screenshots": {
+      "main": [
+        [
+          {
+            "node": "Check render status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check render status": {
+      "main": [
+        [
+          {
+            "node": "Render finished or poll limit reached?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render finished or poll limit reached?": {
+      "main": [
+        [
+          {
+            "node": "Get screenshots and QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for client screenshots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

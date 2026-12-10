@@ -1,0 +1,157 @@
+{
+  "name": "MailSlurp | Extract invoice fields into an n8n Data Table",
+  "nodes": [
+    {
+      "id": "537ded41-7bce-54df-9306-31c899ed5700",
+      "name": "New invoice email",
+      "type": "n8n-nodes-mailslurp.mailSlurpTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "NEW_EMAIL",
+        "inboxId": "REPLACE_WITH_MAILSLURP_INBOX_ID"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      },
+      "webhookId": "537ded41-7bce-54df-9306-31c899ed5700"
+    },
+    {
+      "id": "4ee6f3e2-1998-5171-9918-fa1edd114888",
+      "name": "Extract invoice fields",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "extraction",
+        "operation": "extractEmail",
+        "emailId": "={{ $json.emailId }}",
+        "transformId": "",
+        "instructions": "Extract the invoice number, total amount, and 3-letter currency from this invoice.",
+        "outputSchema": "{\"type\": \"object\", \"properties\": {\"invoiceNumber\": {\"type\": \"string\"}, \"total\": {\"type\": \"number\"}, \"currency\": {\"type\": \"string\"}}, \"required\": [\"invoiceNumber\", \"total\", \"currency\"]}"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "b422566a-1d2e-5753-a785-21770671c63c",
+      "name": "Upsert by email ID",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_DATA_TABLE_ID",
+          "mode": "id"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email_id",
+              "condition": "eq",
+              "keyValue": "={{ $('New invoice email').first().json.emailId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "email_id": "={{ $('New invoice email').first().json.emailId }}",
+            "invoice_number": "={{ $json.result.invoiceNumber }}",
+            "total": "={{ $json.result.total }}",
+            "currency": "={{ $json.result.currency }}"
+          },
+          "schema": [
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "New invoice email": {
+      "main": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract invoice fields": {
+      "main": [
+        [
+          {
+            "node": "Upsert by email ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

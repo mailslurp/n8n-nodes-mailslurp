@@ -1,0 +1,39 @@
+name: Publish connector to npm
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - name: Verify public source and release tag
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+          if (process.env.REPOSITORY_PRIVATE !== "false") throw Error("npm provenance requires public GitHub source.");
+          if (process.env.GITHUB_REF !== "refs/tags/v" + version) throw Error("Select the matching v-prefixed release tag.");
+          NODE
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Exercise workflows in n8n
+        run: bash tests/import-workflows.sh
+      - run: npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}

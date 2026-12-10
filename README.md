@@ -1,48 +1,110 @@
-![Banner image](https://user-images.githubusercontent.com/10284570/173569848-c624317f-42b1-45a6-ab09-f0ea3c247648.png)
+# MailSlurp for n8n
 
-# n8n-nodes-starter
+Use a MailSlurp API key to send, receive and inspect email and SMS, check inbox placement,
+render and audit email, monitor warmup, and return structured message data in n8n.
 
-This repo contains example nodes to help you get started building your own custom integrations for [n8n](https://n8n.io). It includes the node linter and other dependencies.
+## Nodes
 
-To make your custom node available to the community, you must create it as an npm package, and [submit it to the npm registry](https://docs.npmjs.com/packages-and-modules/contributing-packages-to-the-registry).
+| Resource | Operations |
+| --- | --- |
+| Inbox | Create, find by name, get, get or create by name, and list |
+| Email | Send, reply, get, list, wait for a matching email, and list or download attachments |
+| SMS | List existing phone numbers, send, get, list, and wait for SMS |
+| Inbox Placement | Prepare a test, confirm sending, get status, results and analysis |
+| Device Render | Reserve an ingest address, get ingest status, render from email or HTML, list targets, and get the run and results |
+| Email Audit | Audit stored email or HTML and retrieve a saved audit |
+| AI Extraction | Validate an output schema and extract from email, SMS, or an attachment |
+| Email Warmup | Create and list programs, read status/readiness/analytics, and explicitly start, pause, resume and stop |
+| MailSlurp Trigger | Start a workflow on new email in an inbox or new SMS on a phone number |
 
-If you would like your node to be available on n8n cloud you can also [submit your node for verification](https://docs.n8n.io/integrations/creating-nodes/deploy/submit-community-nodes/).
+Add a **MailSlurp API** credential in n8n. The key is passed as the `x-api-key` header to
+`api.mailslurp.com`. See the [MailSlurp API reference](https://www.mailslurp.com/docs/api/).
 
-## Prerequisites
+**Find Inbox by Name** returns `exists: false` for a missing name. **Get or Create Inbox by
+Name** creates on that result and returns `created`. Names are matched case-insensitively.
+Provision a persistent inbox once, then use its ID in the trigger. Serialize concurrent first use
+if you use get-or-create in a workflow. The REST lookup and creation are separate operations.
 
-You need the following installed on your development machine:
+**Wait for Email** and **Wait for SMS** allow up to 25 seconds. Use **Since** and a matching
+subject for a fresh email fixture. Use the Trigger for ongoing inbound automation. Give self-hosted
+n8n an externally reachable HTTPS webhook URL. The Trigger registers and removes a MailSlurp
+webhook, checks its signature and emits identifiers. Use **Get Email** or **Get SMS** when you
+need the message. Design writes around the email/SMS ID because webhook delivery can be retried.
+Use the execution error output for timed-out waits and reconcile a failed or ambiguous send
+before replaying it.
 
-* [git](https://git-scm.com/downloads)
-* Node.js and npm. Minimum version Node 20. You can find instructions on how to install both using nvm (Node Version Manager) for Linux, Mac, and WSL [here](https://github.com/nvm-sh/nvm). For Windows users, refer to Microsoft's guide to [Install NodeJS on Windows](https://docs.microsoft.com/en-us/windows/dev-environment/javascript/nodejs-on-windows).
-* Install n8n with:
-  ```
-  npm install n8n -g
-  ```
-* Recommended: follow n8n's guide to [set up your development environment](https://docs.n8n.io/integrations/creating-nodes/build/node-development-environment/).
+## Import an example
 
-## Using this starter
+In the n8n workflow editor, import a JSON file and select your **MailSlurp API** credential
+on each MailSlurp node.
 
-These are the basic steps for working with the starter. For detailed guidance on creating and publishing nodes, refer to the [documentation](https://docs.n8n.io/integrations/creating-nodes/).
+- [Send and receive with built-in HTTP Request nodes](examples/http-request-email.json) uses
+  Header Auth with `x-api-key` on each request. It can run before installing the community node.
+- [Send and wait for a matching email](examples/wait-for-email.json) creates a temporary inbox,
+  sends a synthetic message and reads it back by its unique subject. The inbox expires after
+  15 minutes.
+- [Provision the inbound demo inbox](examples/ensure-demo-inbox.json) gives you the ID and
+  address for the `n8n invoice demo` inbox. Run it before configuring the trigger.
+- [Extract an invoice into an n8n Data Table](examples/inbound-email-extraction.json) takes an
+  inbox ID, extracts invoice number, total and currency, then upserts by email ID. Create a Data
+  Table with columns `email_id` (string), `invoice_number` (string), `total` (number) and
+  `currency` (string). Select that table, set the trigger's inbox ID, and publish the workflow.
+  Send synthetic invoice text to its address to try it.
+- [Extract a reference from SMS](examples/inbound-sms-extraction.json) watches an existing
+  MailSlurp phone number and upserts a Data Table row by SMS ID. Create `sms_id` and
+  `reference` as text columns.
+- [Test placement through your ESP](examples/esp-inbox-placement.json) sends campaign HTML to
+  the seed recipients with the required tracking token in the subject. Set your verified sender
+  in **ESP settings**, select your ESP's SMTP credential, and check the test on a manual run
+  before adding a Schedule Trigger. The result contains the run state and available observations.
+  Wait steps cap polling and preserve partial results when the workflow reaches its limit.
+  [Placement guide](https://www.mailslurp.com/docs/inbox-placement-automation/).
+- [Render and audit an ESP email](examples/esp-device-render.json) sends the ESP's message to a
+  temporary render address, waits for ingest, then gets screenshots and QA when available. Set
+  your verified sender and SMTP credential. Choose client target keys from **List Render Targets**.
+  The template requests the MailSlurp email audit. Review its findings, provider warnings and
+  per-target status alongside the screenshots. [Device preview guide](https://www.mailslurp.com/docs/device-renders/).
 
-1. [Generate a new repository](https://github.com/n8n-io/n8n-nodes-starter/generate) from this template repository.
-2. Clone your new repo:
-   ```
-   git clone https://github.com/<your organization>/<your-repo-name>.git
-   ```
-3. Run `npm i` to install dependencies.
-4. Open the project in your editor.
-5. Browse the examples in `/nodes` and `/credentials`. Modify the examples, or replace them with your own nodes.
-6. Update the `package.json` to match your details.
-7. Run `npm run lint` to check for errors or `npm run lintfix` to automatically fix errors when possible.
-8. Test your node locally. Refer to [Run your node locally](https://docs.n8n.io/integrations/creating-nodes/test/run-node-locally/) for guidance.
-9. Replace this README with documentation for your node. Use the [README_TEMPLATE](README_TEMPLATE.md) to get started.
-10. Update the LICENSE file to use your details.
-11. [Publish](https://docs.npmjs.com/packages-and-modules/contributing-packages-to-the-registry) your package to npm.
+- [Monitor warmup readiness](examples/warmup-readiness.json) reads readiness and activity
+  for an existing program. The workflow uses read operations and can be scheduled.
 
-## More information
+The ESP examples use 75-second n8n Wait steps between status requests. Use your ESP's native
+node in place of the SMTP step if you send campaigns through its API. Update the acceptance
+check to use that node's response before confirming the placement test. Placement and rendering can use your
+account allowance. Warmup uses an existing verified sender connection and is controlled by
+separate actions.
 
-Refer to our [documentation on creating nodes](https://docs.n8n.io/integrations/creating-nodes/) for detailed information on building your own nodes.
+## Develop and test
 
-## License
+```sh
+npm ci
+npm run lint
+npm test
+npm run dev
+```
 
-[MIT](https://github.com/n8n-io/n8n-nodes-starter/blob/master/LICENSE.md)
+`npm test` compiles the package and checks request/response handling, trigger registration and
+verification, and example references. To test the packaged connector on n8n 2.50.8 with a local
+fixture API, run `bash tests/import-workflows.sh` after building. It exercises actual n8n
+workflows for HTTP Request, email waits, an inbound webhook replay, ESP placement,
+device rendering and warmup. The fixture uses a local API and SMTP server. Docker and OpenSSL are required.
+
+For a live test, configure the inbound extraction workflow on an externally reachable n8n test
+instance with the permanent MailSlurp smoke-test account. Save successful workflow executions,
+then set `MAILSLURP_SMOKE_API_KEY`, `N8N_URL`, `N8N_API_KEY` and `N8N_WORKFLOW_ID` in a shell and
+run `npm run test:live`. The script sends a synthetic invoice, verifies the persisted row in n8n
+and cleans up its temporary sender inbox. The demo inbox and records are kept for inspection.
+The same check can run via the manual **Live email smoke test** GitHub workflow.
+
+## Release
+
+The release workflow runs against a version tag such as `v0.1.0`. Match the tag to the version
+in `package.json`. Set up npm trusted publishing for this repository and `publish.yml`, then
+push the release tag. To retry that tag, dispatch **Publish connector to npm** on the tag. If npm requires the brand-new package to be
+bootstrapped before setting up trusted publishing, use the workflow's scoped
+`NPM_BOOTSTRAP_TOKEN` secret for the first publish and remove it after setting up OIDC.
+For provenance and n8n Cloud verification, the GitHub repo and npm package must both be public.
+Submit the published package in the n8n Creator Portal.
+
+- [n8n publishing and verification](https://docs.n8n.io/connect/create-nodes/deploy-your-node/submit-community-nodes/)
+- [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)

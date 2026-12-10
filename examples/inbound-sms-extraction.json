@@ -1,0 +1,134 @@
+{
+  "name": "MailSlurp | Extract an order reference from SMS",
+  "nodes": [
+    {
+      "id": "426fb135-8d44-5af4-bece-f41a14a6836d",
+      "name": "New SMS",
+      "type": "n8n-nodes-mailslurp.mailSlurpTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "NEW_SMS",
+        "phoneId": "REPLACE_WITH_MAILSLURP_PHONE_ID"
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      },
+      "webhookId": "426fb135-8d44-5af4-bece-f41a14a6836d"
+    },
+    {
+      "id": "0efbda9d-9517-5f74-b463-f6fa4d6cb62e",
+      "name": "Extract SMS order reference",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "extraction",
+        "operation": "extractSms",
+        "smsId": "={{ $json.smsId }}",
+        "outputSchema": "{\"type\": \"object\", \"properties\": {\"reference\": {\"type\": \"string\"}}, \"required\": [\"reference\"]}",
+        "instructions": "Extract the order reference exactly as printed after Ref.",
+        "transformId": ""
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "54cfb1f0-3fe0-57b3-95c7-c4396782f3bc",
+      "name": "Upsert by SMS ID",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_DATA_TABLE_ID",
+          "mode": "id"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "sms_id",
+              "condition": "eq",
+              "keyValue": "={{ $(\"New SMS\").first().json.smsId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sms_id": "={{ $(\"New SMS\").first().json.smsId }}",
+            "reference": "={{ $json.result.reference }}"
+          },
+          "schema": [
+            {
+              "id": "sms_id",
+              "displayName": "sms_id",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "reference",
+              "displayName": "reference",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "New SMS": {
+      "main": [
+        [
+          {
+            "node": "Extract SMS order reference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract SMS order reference": {
+      "main": [
+        [
+          {
+            "node": "Upsert by SMS ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

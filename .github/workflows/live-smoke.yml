@@ -1,0 +1,22 @@
+name: Live email smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm run test:live
+        env:
+          MAILSLURP_SMOKE_API_KEY: ${{ secrets.MAILSLURP_SMOKE_API_KEY }}
+          N8N_API_KEY: ${{ secrets.N8N_SMOKE_API_KEY }}
+          N8N_URL: ${{ vars.N8N_SMOKE_URL }}
+          N8N_WORKFLOW_ID: ${{ vars.N8N_SMOKE_WORKFLOW_ID }}

@@ -1,0 +1,127 @@
+{
+  "name": "MailSlurp | Send and wait for a matching email",
+  "nodes": [
+    {
+      "id": "cdbda0d9-4434-5ce1-883c-52a415c46f15",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "575fade6-5448-50e8-8e19-fbfed304407f",
+      "name": "Create temporary inbox",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "inbox",
+        "operation": "createInbox",
+        "inboxName": "={{ 'n8n wait ' + $execution.id }}",
+        "expiresInMinutes": 15
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "89fff470-a081-50e6-afbd-ce458929170f",
+      "name": "Send fixture",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "sendEmail",
+        "inboxId": "={{ $json.id }}",
+        "to": "={{ $json.emailAddress }}",
+        "subject": "={{ 'n8n MailSlurp demo ' + $execution.id }}",
+        "body": "This synthetic message verifies the send and receive workflow.",
+        "isHtml": false
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "7bc2667a-0b04-5940-abea-94174f07f480",
+      "name": "Wait for matching email",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "waitEmail",
+        "inboxId": "={{ $('Create temporary inbox').first().json.id }}",
+        "subject": "={{ 'n8n MailSlurp demo ' + $execution.id }}",
+        "since": "={{ $('Create temporary inbox').first().json.createdAt }}",
+        "timeoutSeconds": 25,
+        "unreadOnly": false
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "Create temporary inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create temporary inbox": {
+      "main": [
+        [
+          {
+            "node": "Send fixture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send fixture": {
+      "main": [
+        [
+          {
+            "node": "Wait for matching email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
