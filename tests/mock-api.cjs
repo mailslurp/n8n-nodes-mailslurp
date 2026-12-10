@@ -10,7 +10,15 @@ const inbox = {
 };
 let sent;
 let received;
-let webhook;
+const webhooks = {};
+const emailEvent = {
+	messageId: 'fixture-event', eventName: 'NEW_EMAIL', webhookId: 'registered-webhook',
+	inboxId: 'test-inbox', emailId: 'fixture-email',
+};
+const smsEvent = {
+	messageId: 'fixture-sms-event', eventName: 'NEW_SMS', webhookId: 'registered-sms-webhook',
+	smsId: 'fixture-sms',
+};
 const submissions = [];
 const placementRecipients = ['seed-1@fixture.test', 'seed-2@fixture.test'];
 const renderRecipient = 'render@fixture.test';
@@ -85,7 +93,7 @@ const server = createServer({
 				break;
 			case 'POST /inboxes/test-inbox/confirm':
 				assert.deepEqual(body.to, [inbox.emailAddress]);
-				assert.match(body.subject, /^n8n (MailSlurp demo|HTTP example) /);
+				assert.match(body.subject, /^n8n (MailSlurp demo|HTTP example|verification code demo) /);
 				sent = body;
 				result = { id: 'sent-email' };
 				break;
@@ -150,38 +158,51 @@ const server = createServer({
 				break;
 			case 'POST /inboxes/test-inbox/webhooks':
 				assert.equal(body.eventName, 'NEW_EMAIL');
-				webhook = body.url;
+				webhooks.NEW_EMAIL = body.url;
 				result = { id: 'registered-webhook' };
 				break;
+			case 'POST /phone/numbers/test-phone/webhooks':
+				assert.equal(body.eventName, smsEvent.eventName);
+				webhooks.NEW_SMS = body.url;
+				result = { id: smsEvent.webhookId };
+				break;
 			case 'POST /webhooks/verify':
-				result = { isValid: body.messageId === 'fixture-event' && body.signature === 'fixture-signature' };
+				result = {
+					isValid: [emailEvent.messageId, smsEvent.messageId].includes(body.messageId) &&
+						body.signature === 'fixture-signature',
+				};
 				break;
 			case 'POST /ai/structured-content/email':
 				assert.equal(body.emailId, 'fixture-email');
 				assert.deepEqual(body.outputSchema.required, ['invoiceNumber', 'total', 'currency']);
 				result = { result: { invoiceNumber: 'INV-TEST', total: 123.45, currency: 'USD' } };
 				break;
-			case 'POST /_test/deliver': {
-				const target = new URL(webhook);
+			case 'POST /ai/structured-content/sms':
+				assert.equal(body.smsId, smsEvent.smsId);
+				assert.deepEqual(body.outputSchema.required, ['reference']);
+				result = { result: { reference: 'ORDER-42' } };
+				break;
+			case 'POST /_test/deliver':
+			case 'POST /_test/deliver-sms': {
+				const event = url.pathname === '/_test/deliver' ? emailEvent : smsEvent;
+				const validSignature = url.searchParams.get('signature') !== 'invalid';
+				const target = new URL(webhooks[event.eventName]);
 				assert.ok(['localhost', '127.0.0.1'].includes(target.hostname));
 				const delivery = await fetch(target, {
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/json',
-						'x-message-id': 'fixture-event',
-						'x-signature': 'fixture-signature',
+						'x-message-id': event.messageId,
+						'x-signature': validSignature ? 'fixture-signature' : 'invalid-signature',
 					},
-					body: JSON.stringify({
-						messageId: 'fixture-event', eventName: 'NEW_EMAIL', webhookId: 'registered-webhook',
-						inboxId: 'test-inbox', emailId: 'fixture-email',
-					}),
+					body: JSON.stringify(event),
 				});
-				assert.equal(delivery.status, 200);
+				assert.equal(delivery.status, validSignature ? 200 : 401);
 				result = { delivered: true };
 				break;
 			}
 			case 'GET /_test/status':
-				result = { emailId: received?.id ?? null, subject: received?.subject, webhook: webhook ?? null, placementResults, renderResults, warmupAnalytics };
+				result = { emailId: received?.id ?? null, subject: received?.subject, webhooks, placementResults, renderResults, warmupAnalytics };
 				break;
 			default:
 				throw new Error(`Unexpected fixture request ${request.method} ${url.pathname}`);

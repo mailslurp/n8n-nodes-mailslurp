@@ -43,6 +43,9 @@ on each MailSlurp node.
 - [Send and wait for a matching email](examples/wait-for-email.json) creates a temporary inbox,
   sends a synthetic message and reads it back by its unique subject. The inbox expires after
   15 minutes.
+- [Read a verification code from a test email](examples/otp-email-test.json) sends a synthetic
+  code to a temporary inbox, waits for that run's email, then extracts the six-digit code as
+  a string. Replace the fixture send with a code request from your own test app to adapt it.
 - [Provision the inbound demo inbox](examples/ensure-demo-inbox.json) gives you the ID and
   address for the `n8n invoice demo` inbox. Run it before configuring the trigger.
 - [Extract an invoice into an n8n Data Table](examples/inbound-email-extraction.json) takes an
@@ -86,7 +89,8 @@ npm run dev
 `npm test` compiles the package and checks request/response handling, trigger registration and
 verification, and example references. To test the packaged connector on n8n 2.50.8 with a local
 fixture API, run `bash tests/import-workflows.sh` after building. It exercises actual n8n
-workflows for HTTP Request, email waits, an inbound webhook replay, ESP placement,
+workflows for HTTP Request, email waits, a verification-code check, email and SMS webhook
+replays, ESP placement,
 device rendering and warmup. The fixture uses a local API and SMTP server. Docker and OpenSSL are required.
 
 For a live test, configure the inbound extraction workflow on an externally reachable n8n test

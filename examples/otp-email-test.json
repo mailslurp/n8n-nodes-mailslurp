@@ -1,0 +1,151 @@
+{
+  "name": "MailSlurp | Read a verification code from a test email",
+  "nodes": [
+    {
+      "id": "7a3f60cb-8c8f-506f-b7b1-8531e5c2b970",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3c84fd30-49ae-504c-96fe-a072035c49a1",
+      "name": "Create temporary inbox",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "inbox",
+        "operation": "createInbox",
+        "inboxName": "={{ 'n8n verification code demo ' + $execution.id }}",
+        "expiresInMinutes": 15
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "d4f86152-4db9-5f10-8dde-eec575c02839",
+      "name": "Send fixture",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "sendEmail",
+        "inboxId": "={{ $json.id }}",
+        "to": "={{ $json.emailAddress }}",
+        "subject": "={{ 'n8n verification code demo ' + $execution.id }}",
+        "body": "Your verification code is 048271. It expires in 10 minutes.",
+        "isHtml": false
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "id": "a0e9e968-d648-5d7b-bbde-41f13b3e42a9",
+      "name": "Wait for matching email",
+      "type": "n8n-nodes-mailslurp.mailSlurp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "waitEmail",
+        "inboxId": "={{ $('Create temporary inbox').first().json.id }}",
+        "subject": "={{ 'n8n verification code demo ' + $execution.id }}",
+        "since": "={{ $('Create temporary inbox').first().json.createdAt }}",
+        "timeoutSeconds": 25,
+        "unreadOnly": false
+      },
+      "credentials": {
+        "mailSlurpApi": {
+          "id": "MAILSLURP_CREDENTIAL",
+          "name": "MailSlurp API"
+        }
+      }
+    },
+    {
+      "name": "Extract six-digit verification code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const message = $input.first().json;\nconst matches = [...String(message.body ?? '').matchAll(/\\bverification code is\\s+(\\d{6})\\b/gi)];\nif (matches.length !== 1) {\n  throw new Error('Expected one six-digit verification code in the received email.');\n}\nreturn [{ json: { emailId: message.id, verificationCode: matches[0][1] } }];"
+      },
+      "id": "60e72feb-daef-51b5-bfd0-077ed15b3b31"
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "Create temporary inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create temporary inbox": {
+      "main": [
+        [
+          {
+            "node": "Send fixture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send fixture": {
+      "main": [
+        [
+          {
+            "node": "Wait for matching email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for matching email": {
+      "main": [
+        [
+          {
+            "node": "Extract six-digit verification code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

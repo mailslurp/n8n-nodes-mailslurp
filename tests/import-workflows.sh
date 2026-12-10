@@ -33,11 +33,15 @@ EOF_CREDENTIALS
     test -f /tmp/mailslurp-mock-ready
     n8n execute --id=mailslurpWaitDemo > /tmp/execution.log || { cat /tmp/execution.log; exit 1; }
     node /test-scripts/n8n-fixture.cjs wait
+    n8n execute --id=mailslurpOtpDemo > /tmp/otp-execution.log 2>&1 || { tail -95 /tmp/otp-execution.log; exit 1; }
+    node /test-scripts/n8n-fixture.cjs otp
     for id in mailslurpHttpDemo mailslurpPlacementDemo mailslurpRenderDemo mailslurpWarmupDemo; do
       n8n execute --id="$id" > /tmp/execution.log 2>&1 || { tail -95 /tmp/execution.log; exit 1; }
     done
     node /test-scripts/n8n-fixture.cjs examples
-    n8n publish:workflow --id=mailslurpTriggerDemo > /tmp/publish.log || { cat /tmp/publish.log; exit 1; }
+    for id in mailslurpTriggerDemo mailslurpSmsDemo; do
+      n8n publish:workflow --id="$id" > /tmp/publish.log || { cat /tmp/publish.log; exit 1; }
+    done
     n8n start > /tmp/server.log 2>&1 &
     node /test-scripts/n8n-fixture.cjs trigger || { tail -65 /tmp/server.log; exit 1; }
   '
