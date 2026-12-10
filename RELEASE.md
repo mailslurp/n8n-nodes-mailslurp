@@ -14,12 +14,22 @@
 
 ## Publish to npm
 
-Use the public MailSlurp repo, the `publish.yml` workflow, and the matching tag, such as
-`v0.1.0`. The workflow runs the runtime fixtures and publishes with npm provenance. For initial
-ownership of a new package, use a short-lived npm bootstrap credential through
-`NPM_BOOTSTRAP_TOKEN`, or configure a trusted publisher once the package name is established.
-Store any bootstrap token in GitHub Actions secrets and revoke it after OIDC publishing is
-configured. Retry a failed release by dispatching the workflow on the same tag.
+Set up npm trusted publishing for this package alone. If the package name is new, sign in
+with `npm login` and stage a temporary, metadata-only `0.0.0-bootstrap` package using
+`npm stage publish --tag bootstrap --access public`. npm creates a public `0.0.0-stage`
+placeholder for the name. Leave the bootstrap version unapproved and reject its staged
+entry after the real release succeeds.
+
+Configure npm to trust the public MailSlurp repository and this workflow:
+
+```sh
+npm trust github n8n-nodes-mailslurp --repo mailslurp/n8n-nodes-mailslurp --file publish.yml --allow-publish
+```
+
+The binding applies to `n8n-nodes-mailslurp` and `publish.yml`. GitHub Actions uses OIDC
+for short-lived publish credentials. Push the matching release tag, such as `v0.1.0`,
+within two days of configuring trust. The workflow runs the runtime fixtures and publishes
+with npm provenance. Retry a failed release by dispatching the workflow on the same tag.
 
 Verify the version, repository and attestation in the npm registry. Install that npm version on
 a fresh self-hosted n8n instance and run the send-and-wait example with the MailSlurp credential.

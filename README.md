@@ -99,11 +99,10 @@ The same check can run via the manual **Live email smoke test** GitHub workflow.
 ## Release
 
 The release workflow runs against a version tag such as `v0.1.0`. Match the tag to the version
-in `package.json`. Set up npm trusted publishing for this repository and `publish.yml`, then
-push the release tag. To retry that tag, dispatch **Publish connector to npm** on the tag. If npm requires the brand-new package to be
-bootstrapped before setting up trusted publishing, use the workflow's scoped
-`NPM_BOOTSTRAP_TOKEN` secret for the first publish and remove it after setting up OIDC.
-For provenance and n8n Cloud verification, the GitHub repo and npm package must both be public.
+in `package.json`. The [release plan](RELEASE.md) documents the one-time npm setup scoped to
+`n8n-nodes-mailslurp` and `.github/workflows/publish.yml`. Once npm trusts the workflow, push
+the release tag. To retry, dispatch **Publish connector to npm** on that tag.
+For provenance and n8n Cloud verification, use a public GitHub repo and npm package.
 Submit the published package in the n8n Creator Portal.
 
 - [n8n publishing and verification](https://docs.n8n.io/connect/create-nodes/deploy-your-node/submit-community-nodes/)
