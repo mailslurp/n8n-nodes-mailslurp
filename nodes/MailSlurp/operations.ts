@@ -135,6 +135,22 @@ const filterSubject = string(
 );
 const subject = string('subject', 'Subject', 'Subject of the email');
 const contents = [schema, transformId, instructions];
+const messageType = options('messageType', 'Message Type', 'Kind of message to read', [
+	{ name: 'Email', value: 'EMAIL' },
+	{ name: 'SMS', value: 'SMS' },
+]);
+const messageId = string('messageId', 'Message ID', 'ID of the received email or SMS');
+const trackedEmailId = string(
+	'trackedEmailId',
+	'Tracked Email ID',
+	'ID returned by Track Email',
+);
+const scheduleId = string(
+	'scheduleId',
+	'Schedule ID',
+	'ID of a saved placement schedule from List Schedules',
+);
+const webhookId = string('webhookId', 'Webhook ID', 'ID of the MailSlurp webhook');
 const renderFields = [
 	targetKeys,
 	boolean('qa', 'Run Quality Checks', 'Whether to request MailSlurp quality checks for the render'),
@@ -164,6 +180,17 @@ const resources = [
 		name: 'AI Extraction',
 		value: 'extraction',
 		operations: [
+			operation(
+				'Check Message',
+				'checkMessage',
+				messageType,
+				messageId,
+				text(
+					'checks',
+					'Checks',
+					'One yes-or-no question or statement per line, for example: Does it include an unsubscribe link?',
+				),
+			),
 			operation('Extract From Attachment', 'extractAttachment', attachmentId, ...contents),
 			operation(
 				'Extract From Email',
@@ -186,13 +213,43 @@ const resources = [
 		],
 	},
 	{
+		name: 'Deliverability Check',
+		value: 'check',
+		operations: [
+			operation(
+				'Check Blacklists',
+				'checkBlacklist',
+				string('domain', 'Domain', 'Domain to check. Enter a domain, an IP address or both.', false),
+				string('ipAddress', 'IP Address', 'Sending IP address to check', false),
+			),
+			operation(
+				'Check Domain Authentication',
+				'checkDomain',
+				string('domain', 'Domain', 'Sending domain to check'),
+				string('dkimSelector', 'DKIM Selector', 'Optional DKIM selector, for example s1', false),
+			),
+			operation(
+				'Validate Email Addresses',
+				'validateAddresses',
+				string('emailAddresses', 'Email Addresses', 'Comma-separated email addresses'),
+			),
+		],
+	},
+	{
 		name: 'Device Render',
 		value: 'render',
 		operations: [
 			operation('Create Render Address', 'createRenderAddress', ...renderFields),
+			operation(
+				'Create Share Link',
+				'createShareLink',
+				renderId,
+				string('label', 'Label', 'Optional label for the link', false),
+			),
 			operation('Get Render', 'getRender', renderId),
 			operation('Get Render Address Status', 'getRenderAddress', sessionId),
 			operation('Get Render Results', 'getRenderResults', renderId),
+			operation('Get Review', 'getReview', renderId),
 			operation('List Render Targets', 'listRenderTargets'),
 			operation('Render Email', 'renderEmail', emailId, ...renderFields),
 			operation(
@@ -202,6 +259,16 @@ const resources = [
 				string('subject', 'Subject', 'Optional preview subject', false),
 				...renderFields,
 			),
+			operation(
+				'Review Render',
+				'reviewRender',
+				renderId,
+				options('decision', 'Decision', 'Review decision to record', [
+					{ name: 'Approve', value: 'APPROVED' },
+					{ name: 'Request Changes', value: 'CHANGES_REQUESTED' },
+				]),
+				text('comment', 'Comment', 'Optional comment shown with the decision', false),
+			),
 		],
 	},
 	{
@@ -209,9 +276,28 @@ const resources = [
 		value: 'email',
 		operations: [
 			operation('Download Attachment', 'downloadAttachment', emailId, attachmentId),
+			operation('Extract Verification Code', 'extractEmailCode', emailId),
+			operation(
+				'Forward Email',
+				'forwardEmail',
+				emailId,
+				string('to', 'To', 'Comma-separated recipient addresses'),
+				string('subject', 'Subject', 'Optional subject for the forwarded email', false),
+			),
 			operation('Get Email', 'getEmail', emailId),
 			operation('List Attachments', 'listAttachments', emailId),
 			operation('List Emails', 'listEmails', inboxId, limit, since),
+			operation(
+				'Read Attachment Text',
+				'attachmentText',
+				attachmentId,
+				options('method', 'Method', 'How to read the attachment', [
+					{ name: 'Automatic', value: 'AUTO' },
+					{ name: 'OCR', value: 'OCR' },
+					{ name: 'OCR Then AI Clean-Up', value: 'OCR_THEN_LLM' },
+					{ name: 'Text Layer Only', value: 'NATIVE' },
+				]),
+			),
 			operation('Reply to Email', 'replyEmail', emailId, body, html),
 			operation(
 				'Send Email',
@@ -249,6 +335,21 @@ const resources = [
 				'Get Audit',
 				'getAudit',
 				string('auditId', 'Audit ID', 'ID of a saved email audit'),
+			),
+		],
+	},
+	{
+		name: 'Email Tracking',
+		value: 'tracking',
+		operations: [
+			operation('Get Tracked Email', 'getTrackedEmail', trackedEmailId),
+			operation(
+				'Track Email',
+				'trackEmail',
+				text('html', 'HTML', 'HTML of the email you will send with your own service'),
+				string('recipient', 'Recipient', 'Email address of the recipient'),
+				string('subject', 'Subject', 'Optional subject of the email', false),
+				string('campaign', 'Campaign', 'Optional campaign name for reporting', false),
 			),
 		],
 	},
@@ -324,13 +425,16 @@ const resources = [
 			operation('Get Placement Analysis', 'getPlacementAnalysis', testId),
 			operation('Get Placement Results', 'getPlacementResults', testId),
 			operation('Get Placement Test', 'getPlacement', testId),
+			operation('List Schedules', 'listPlacementSchedules'),
 			operation('Prepare Placement Test', 'preparePlacement', ...placementFields),
+			operation('Run Schedule Now', 'runPlacementSchedule', scheduleId),
 		],
 	},
 	{
 		name: 'SMS',
 		value: 'sms',
 		operations: [
+			operation('Extract Verification Code', 'extractSmsCode', smsId),
 			operation('Get SMS', 'getSms', smsId),
 			operation('List Phone Numbers', 'listPhones', limit),
 			operation('List SMS', 'listSms', phoneId, limit, since),
@@ -348,6 +452,36 @@ const resources = [
 				since,
 				timeout,
 				boolean('unreadOnly', 'Unread Only', 'Whether to exclude messages already marked as read'),
+			),
+		],
+	},
+	{
+		name: 'Webhook',
+		value: 'webhook',
+		operations: [
+			operation('Delete Webhook', 'deleteWebhook', webhookId),
+			operation(
+				'Resume Workflow on Event',
+				'resumeOnEvent',
+				options('event', 'Event', 'MailSlurp event that resumes the workflow', [
+					{ name: 'Device Preview Finished', value: 'DEVICE_PREVIEW_COMPLETED' },
+					{ name: 'Device Preview Reviewed', value: 'DEVICE_PREVIEW_REVIEWED' },
+					{ name: 'Inbox Placement Test Finished', value: 'INBOX_PLACEMENT_COMPLETED' },
+					{ name: 'Tracked Email Replied', value: 'TRACKED_EMAIL_REPLIED' },
+				]),
+				string(
+					'entityId',
+					'Run, Test or Tracked Email ID',
+					'Only this render run, placement test or tracked email resumes the workflow',
+				),
+				{
+					...string(
+						'resumeUrl',
+						'Resume URL',
+						'URL that resumes the next Wait node. Keep the default and set that Wait node to resume on webhook call.',
+					),
+					default: '={{ $execution.resumeUrl }}',
+				},
 			),
 		],
 	},

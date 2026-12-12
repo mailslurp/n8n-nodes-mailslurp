@@ -1,0 +1,320 @@
+{
+	"name": "MailSlurp | Weekly inbox placement test with a Slack alert",
+	"nodes": [
+		{
+			"id": "1c0fe3c9-61d6-5176-b363-4304bd4851d4",
+			"name": "Every Monday",
+			"type": "n8n-nodes-base.scheduleTrigger",
+			"typeVersion": 1.2,
+			"position": [
+				0,
+				0
+			],
+			"parameters": {
+				"rule": {
+					"interval": [
+						{
+							"field": "weeks",
+							"triggerAtDay": [
+								1
+							],
+							"triggerAtHour": 9
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "da0e5fd7-0463-5df8-a067-f6c8d643167a",
+			"name": "Run placement schedule",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				220,
+				0
+			],
+			"parameters": {
+				"resource": "placement",
+				"operation": "runPlacementSchedule",
+				"scheduleId": "REPLACE_WITH_PLACEMENT_SCHEDULE_ID"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "7fcc3801-8f35-5c66-be44-8cd4bbd1b2b5",
+			"name": "Resume when test finishes",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				440,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "resumeOnEvent",
+				"event": "INBOX_PLACEMENT_COMPLETED",
+				"entityId": "={{ $json.testId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "45ee6ca8-0971-5d7d-adf7-a63e130dc7c9",
+			"name": "Already finished?",
+			"type": "n8n-nodes-base.if",
+			"typeVersion": 1,
+			"position": [
+				660,
+				0
+			],
+			"parameters": {
+				"conditions": {
+					"boolean": [
+						{
+							"value1": "={{ $json.alreadyFinished }}",
+							"operation": "equal",
+							"value2": true
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "48cea22c-50db-5341-827d-f7b196cfa937",
+			"name": "Wait for results",
+			"type": "n8n-nodes-base.wait",
+			"typeVersion": 1.1,
+			"position": [
+				880,
+				160
+			],
+			"parameters": {
+				"resume": "webhook",
+				"httpMethod": "POST",
+				"limitWaitTime": true,
+				"limitType": "afterTimeInterval",
+				"resumeAmount": 2,
+				"resumeUnit": "hours",
+				"options": {}
+			},
+			"webhookId": "7b10ffad-8565-51bc-b5f3-7242dc3d76eb"
+		},
+		{
+			"id": "93d6668a-b41a-5722-90a0-5e3b500ec9f6",
+			"name": "Get placement results",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1100,
+				0
+			],
+			"parameters": {
+				"resource": "placement",
+				"operation": "getPlacementResults",
+				"testId": "={{ $('Resume when test finishes').first().json.entityId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "c9ad35ce-423b-5a42-94dc-e941df07bc4a",
+			"name": "Remove resume webhook",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1320,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "deleteWebhook",
+				"webhookId": "={{ $('Resume when test finishes').first().json.webhookId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "ceac038e-5ca3-5687-957e-5d2603577a86",
+			"name": "Inbox rate",
+			"type": "n8n-nodes-base.code",
+			"typeVersion": 2,
+			"position": [
+				1540,
+				0
+			],
+			"parameters": {
+				"jsCode": "const run = $('Get placement results').first().json.run;\nconst received = Math.max(1, run.matchedTargets || run.totalTargets || 0);\nreturn [{ json: {\n  testId: run.id,\n  inboxRate: Math.round((100 * (run.inboxTargets || 0)) / received),\n  spam: run.spamTargets || 0,\n  missing: run.notReceivedTargets || 0,\n} }];"
+			}
+		},
+		{
+			"id": "27f1830e-0d57-52ba-82c3-89b7a3448943",
+			"name": "Below 80%?",
+			"type": "n8n-nodes-base.if",
+			"typeVersion": 1,
+			"position": [
+				1760,
+				0
+			],
+			"parameters": {
+				"conditions": {
+					"boolean": [
+						{
+							"value1": "={{ $json.inboxRate < 80 }}",
+							"operation": "equal",
+							"value2": true
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "6c3e7f6a-7cbe-5515-b737-79fe4e295868",
+			"name": "Alert the team",
+			"type": "n8n-nodes-base.slack",
+			"typeVersion": 2.3,
+			"position": [
+				1980,
+				0
+			],
+			"parameters": {
+				"select": "channel",
+				"channelId": {
+					"__rl": true,
+					"value": "#email-qa",
+					"mode": "name"
+				},
+				"text": "=Inbox placement dropped to {{ $json.inboxRate }}% this week ({{ $json.spam }} in spam, {{ $json.missing }} missing). Test {{ $json.testId }}",
+				"otherOptions": {}
+			}
+		}
+	],
+	"connections": {
+		"Every Monday": {
+			"main": [
+				[
+					{
+						"node": "Run placement schedule",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Run placement schedule": {
+			"main": [
+				[
+					{
+						"node": "Resume when test finishes",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Resume when test finishes": {
+			"main": [
+				[
+					{
+						"node": "Already finished?",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Already finished?": {
+			"main": [
+				[
+					{
+						"node": "Get placement results",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[
+					{
+						"node": "Wait for results",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Wait for results": {
+			"main": [
+				[
+					{
+						"node": "Get placement results",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Get placement results": {
+			"main": [
+				[
+					{
+						"node": "Remove resume webhook",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Remove resume webhook": {
+			"main": [
+				[
+					{
+						"node": "Inbox rate",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Inbox rate": {
+			"main": [
+				[
+					{
+						"node": "Below 80%?",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Below 80%?": {
+			"main": [
+				[
+					{
+						"node": "Alert the team",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

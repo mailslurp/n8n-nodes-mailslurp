@@ -1,8 +1,46 @@
-import { NodeOperationError } from 'n8n-workflow';
-import type { IDataObject, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
-import { getPages, type Page, request } from './transport';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IExecuteFunctions,
+	INodeExecutionData,
+	JsonObject,
+} from 'n8n-workflow';
+import { getPages, type Page, request, responseStatus } from './transport';
 
 type Result = IDataObject | IDataObject[];
+
+const CODE_OPTIONS = {
+	method: 'AUTO',
+	allowFallback: true,
+	minLength: 4,
+	maxLength: 10,
+	maxCandidates: 5,
+};
+const AI_OPTIONS = { model: 'BALANCED_V1', maxTokens: 4000, maxCandidates: 5, maxOutputTokens: 2000 };
+/** Name prefix for webhooks that resume a waiting workflow. Used to clean up abandoned ones. */
+export const RESUME_PREFIX = 'n8n resume';
+const RENDER_FINISHED = new Set(['COMPLETE', 'PARTIAL_COMPLETE', 'FAILED']);
+const PLACEMENT_FINISHED = new Set([
+	'COMPLETE',
+	'COMPLETED',
+	'TIMED_OUT',
+	'CANCELLED',
+	'FAILED',
+	'PARTIAL',
+	'EXPIRED',
+]);
+
+function codeResult(result: IDataObject): IDataObject {
+	const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+	return {
+		found: result.found === true,
+		code: typeof result.code === 'string' ? result.code : '',
+		method: result.methodUsed ?? '',
+		candidates: candidates.map((candidate) =>
+			typeof candidate === 'string' ? candidate : String((candidate as IDataObject)?.code ?? ''),
+		),
+	};
+}
 
 export async function executeOperation(
 	context: IExecuteFunctions,
@@ -99,7 +137,188 @@ export async function executeOperation(
 		return post(`${path}/${command}`, { expectedVersion: program.version });
 	};
 
+	const deleteWebhook = async (webhook: string) => {
+		try {
+			await request(context, 'DELETE', `/webhooks/${encodeURIComponent(webhook)}`);
+			return true;
+		} catch (error) {
+			if (responseStatus(error) === 404) return false;
+			throw new NodeApiError(context.getNode(), error as JsonObject);
+		}
+	};
+	// A workflow stopped while waiting never resumes, so its webhook would keep posting to a dead
+	// URL. Remove resume webhooks older than seven days. Best effort: never fails the step.
+	const removeAbandonedResumeWebhooks = async () => {
+		try {
+			const page = await request<Page<IDataObject>>(context, 'GET', '/webhooks/paginated', {
+				query: {
+					searchFilter: RESUME_PREFIX,
+					size: 20,
+					sort: 'ASC',
+					before: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+				},
+			});
+			for (const hook of page.content ?? []) {
+				if (typeof hook.name === 'string' && hook.name.startsWith(RESUME_PREFIX)) {
+					await deleteWebhook(String(hook.id));
+				}
+			}
+		} catch {
+			// Cleanup is optional.
+		}
+	};
+
 	switch (operation) {
+		case 'checkMessage': {
+			const prompts = text('checks')
+				.split('\n')
+				.map((line) => line.trim())
+				.filter(Boolean);
+			if (!prompts.length)
+				throw new NodeOperationError(context.getNode(), 'Enter at least one check.');
+			const result = await request<IDataObject>(context, 'POST', '/ai/messages/assert', {
+				body: {
+					message: { type: string('messageType'), id: string('messageId') },
+					assertions: prompts.map((prompt, index) => ({ id: `check_${index + 1}`, prompt })),
+					timeout: 25_000,
+					aiOptions: AI_OPTIONS,
+				},
+				timeout: 40_000,
+			});
+			const assertions = (Array.isArray(result.assertions) ? result.assertions : []) as IDataObject[];
+			const failed = Array.isArray(result.failedAssertionIds) ? result.failedAssertionIds : [];
+			return {
+				passed: result.successful === true,
+				status: result.status,
+				failedCount: failed.length,
+				summary: result.summary,
+				checks: assertions.map((assertion, index) => ({
+					check: prompts[index] ?? assertion.id,
+					status: assertion.status,
+					reason: assertion.reason,
+				})),
+			};
+		}
+		case 'extractEmailCode':
+			return codeResult(await post(`/emails/${id('emailId')}/codes`, CODE_OPTIONS));
+		case 'extractSmsCode':
+			return codeResult(await post(`/sms/${id('smsId')}/codes`, CODE_OPTIONS));
+		case 'forwardEmail': {
+			const to = csv('to');
+			if (!to.length)
+				throw new NodeOperationError(context.getNode(), 'Enter at least one recipient.');
+			return post(`/emails/${id('emailId')}/forward`, {
+				to,
+				subject: string('subject') || undefined,
+			});
+		}
+		case 'attachmentText':
+			return post(`/attachments/${id('attachmentId')}/text`, {
+				method: string('method'),
+				allowFallback: true,
+			});
+		case 'createShareLink':
+			return post(`/emails/device-previews/${id('renderId')}/share-links`, {
+				label: string('label') || undefined,
+			});
+		case 'getReview':
+			return get(`/emails/device-previews/${id('renderId')}/review`);
+		case 'reviewRender':
+			return post(`/emails/device-previews/${id('renderId')}/review`, {
+				decision: string('decision'),
+				comment: string('comment') || undefined,
+			});
+		case 'trackEmail': {
+			const result = await post('/email-tracking/emails', {
+				html: text('html'),
+				subject: string('subject') || undefined,
+				campaign: string('campaign') || undefined,
+				recipients: [{ email: string('recipient') }],
+				trackOpens: true,
+				trackClicks: true,
+				output: 'PER_RECIPIENT',
+			});
+			const tracked = ((result.emails as IDataObject[] | undefined) ?? [])[0] ?? {};
+			return {
+				trackedEmailId: tracked.id,
+				recipient: tracked.recipient,
+				html: tracked.html ?? '',
+				batchId: result.batchId,
+			};
+		}
+		case 'getTrackedEmail':
+			return get(`/email-tracking/emails/${id('trackedEmailId')}`);
+		case 'listPlacementSchedules':
+			return request<IDataObject[]>(context, 'GET', '/inbox-placement-tests/automations/schedules');
+		case 'runPlacementSchedule': {
+			const execution = await post(
+				`/inbox-placement-tests/automations/schedules/${id('scheduleId')}/run`,
+			);
+			return { ...execution, testId: execution.inboxPlacementRunId ?? '' };
+		}
+		case 'checkDomain':
+			return post('/tools/check-email-auth-stack', {
+				domain: string('domain'),
+				dkimSelector: string('dkimSelector') || undefined,
+			});
+		case 'checkBlacklist': {
+			const domain = string('domain');
+			const ipAddress = string('ipAddress');
+			if (!domain && !ipAddress)
+				throw new NodeOperationError(context.getNode(), 'Enter a domain or an IP address.');
+			return post('/tools/check-email-blacklists', {
+				domain: domain || undefined,
+				ipAddress: ipAddress || undefined,
+			});
+		}
+		case 'validateAddresses': {
+			const result = await post('/email-verification/email-address-list', {
+				emailAddressList: csv('emailAddresses'),
+			});
+			const invalid = (result.invalidEmailAddresses as string[] | undefined) ?? [];
+			return {
+				valid: result.validEmailAddresses ?? [],
+				invalid,
+				allValid: invalid.length === 0,
+			};
+		}
+		case 'resumeOnEvent': {
+			const eventName = string('event');
+			const entityId = string('entityId');
+			const url = string('resumeUrl');
+			if (!entityId)
+				throw new NodeOperationError(context.getNode(), 'Enter the run, test or tracked email ID.');
+			if (!/^https?:\/\//.test(url))
+				throw new NodeOperationError(
+					context.getNode(),
+					'Resume URL must be the URL of a Wait node, for example {{ $execution.resumeUrl }}.',
+				);
+			await removeAbandonedResumeWebhooks();
+			const hook = await post('/webhooks', {
+				url,
+				eventName,
+				entityId,
+				name: `${RESUME_PREFIX}: ${eventName} ${entityId}`,
+				tags: ['n8n'],
+			});
+			let status = '';
+			let alreadyFinished = false;
+			if (eventName === 'DEVICE_PREVIEW_COMPLETED') {
+				const run = await get(`/emails/device-previews/${encodeURIComponent(entityId)}`);
+				status = String(run.status ?? '');
+				alreadyFinished = RENDER_FINISHED.has(status);
+			} else if (eventName === 'INBOX_PLACEMENT_COMPLETED') {
+				const test = await get(`/inbox-placement-tests/${encodeURIComponent(entityId)}`);
+				status = String(test.status ?? '');
+				alreadyFinished = PLACEMENT_FINISHED.has(status) || Boolean(test.completedAt);
+			}
+			return { webhookId: hook.id, event: eventName, entityId, status, alreadyFinished };
+		}
+		case 'deleteWebhook': {
+			const webhook = string('webhookId');
+			if (!webhook) return { deleted: false };
+			return { webhookId: webhook, deleted: await deleteWebhook(webhook) };
+		}
 		case 'createInbox':
 			return createInbox();
 		case 'getInbox':

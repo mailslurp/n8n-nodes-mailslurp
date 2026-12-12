@@ -1,0 +1,329 @@
+{
+	"name": "MailSlurp | Preview each campaign on devices and post it to Slack",
+	"nodes": [
+		{
+			"id": "12b838a3-b30b-5ed8-8d2a-4663504ceac4",
+			"name": "New campaign email",
+			"type": "n8n-nodes-mailslurp.mailSlurpTrigger",
+			"typeVersion": 1,
+			"position": [
+				0,
+				0
+			],
+			"parameters": {
+				"event": "NEW_EMAIL",
+				"inboxId": "REPLACE_WITH_CAMPAIGN_INBOX_ID"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			},
+			"webhookId": "01bc65f2-298f-59f6-ab9d-70208ff68ad9"
+		},
+		{
+			"id": "28a8c22b-be60-5f16-92b1-8d8b79267ecf",
+			"name": "Audit email",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				220,
+				0
+			],
+			"parameters": {
+				"resource": "audit",
+				"operation": "auditEmail",
+				"emailId": "={{ $json.emailId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "f564893a-5980-593a-9b10-9e58e9c85e79",
+			"name": "Preview on devices",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				440,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "renderEmail",
+				"emailId": "={{ $('New campaign email').first().json.emailId }}",
+				"targetKeys": "",
+				"qa": false
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "16ec41b4-3f81-5415-8fa7-f2e3072f801a",
+			"name": "Resume when preview finishes",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				660,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "resumeOnEvent",
+				"event": "DEVICE_PREVIEW_COMPLETED",
+				"entityId": "={{ $json.run.runId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "c496f712-e450-5b17-9b0c-4aa663b0e358",
+			"name": "Already finished?",
+			"type": "n8n-nodes-base.if",
+			"typeVersion": 1,
+			"position": [
+				880,
+				0
+			],
+			"parameters": {
+				"conditions": {
+					"boolean": [
+						{
+							"value1": "={{ $json.alreadyFinished }}",
+							"operation": "equal",
+							"value2": true
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "be467f19-fdc8-5b3b-8bbc-c9a1d9fe7875",
+			"name": "Wait for screenshots",
+			"type": "n8n-nodes-base.wait",
+			"typeVersion": 1.1,
+			"position": [
+				1100,
+				160
+			],
+			"parameters": {
+				"resume": "webhook",
+				"httpMethod": "POST",
+				"limitWaitTime": true,
+				"limitType": "afterTimeInterval",
+				"resumeAmount": 1,
+				"resumeUnit": "hours",
+				"options": {}
+			},
+			"webhookId": "bddebfbc-e704-5eec-a71d-106d22bf68a8"
+		},
+		{
+			"id": "113450d6-def3-57e1-8a60-98afc34ab14e",
+			"name": "Get screenshots",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1320,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "getRenderResults",
+				"renderId": "={{ $('Resume when preview finishes').first().json.entityId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "235c192b-a5ba-59ba-be0a-6576ff89e91c",
+			"name": "Create share link",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1540,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "createShareLink",
+				"renderId": "={{ $('Resume when preview finishes').first().json.entityId }}",
+				"label": "Slack"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "570a7f4a-946a-512f-8ad1-3e5cfe73c582",
+			"name": "Remove resume webhook",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1760,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "deleteWebhook",
+				"webhookId": "={{ $('Resume when preview finishes').first().json.webhookId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "ade066b2-5fbf-5e35-bd1d-827a36211dbe",
+			"name": "Post to Slack",
+			"type": "n8n-nodes-base.slack",
+			"typeVersion": 2.3,
+			"position": [
+				1980,
+				0
+			],
+			"parameters": {
+				"select": "channel",
+				"channelId": {
+					"__rl": true,
+					"value": "#email-qa",
+					"mode": "name"
+				},
+				"text": "=*{{ $('New campaign email').first().json.subject || 'New campaign' }}*\nAudit score: {{ $('Audit email').first().json.analysis.healthScore }}/100\nScreenshots: {{ $('Create share link').first().json.shareUrl }}",
+				"otherOptions": {}
+			}
+		}
+	],
+	"connections": {
+		"New campaign email": {
+			"main": [
+				[
+					{
+						"node": "Audit email",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Audit email": {
+			"main": [
+				[
+					{
+						"node": "Preview on devices",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Preview on devices": {
+			"main": [
+				[
+					{
+						"node": "Resume when preview finishes",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Resume when preview finishes": {
+			"main": [
+				[
+					{
+						"node": "Already finished?",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Already finished?": {
+			"main": [
+				[
+					{
+						"node": "Get screenshots",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[
+					{
+						"node": "Wait for screenshots",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Wait for screenshots": {
+			"main": [
+				[
+					{
+						"node": "Get screenshots",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Get screenshots": {
+			"main": [
+				[
+					{
+						"node": "Create share link",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Create share link": {
+			"main": [
+				[
+					{
+						"node": "Remove resume webhook",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Remove resume webhook": {
+			"main": [
+				[
+					{
+						"node": "Post to Slack",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

@@ -6,12 +6,12 @@
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": "https://docs.mailslurp.com/api"
+				"url": "https://www.mailslurp.com/docs/authentication/"
 			}
 		],
 		"primaryDocumentation": [
 			{
-				"url": "https://docs.mailslurp.com"
+				"url": "https://www.mailslurp.com/docs/n8n/"
 			}
 		]
 	}

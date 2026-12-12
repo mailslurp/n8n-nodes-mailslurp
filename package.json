@@ -1,7 +1,7 @@
 {
 	"name": "n8n-nodes-mailslurp",
-	"version": "0.1.0",
-	"description": "MailSlurp email, SMS, deliverability, rendering, and extraction nodes for n8n",
+	"version": "0.2.0",
+	"description": "MailSlurp email, SMS, deliverability, rendering, tracking, and extraction nodes for n8n",
 	"keywords": [
 		"n8n-community-node-package",
 		"mailslurp",
@@ -9,7 +9,7 @@
 		"sms"
 	],
 	"license": "MIT",
-	"homepage": "https://www.mailslurp.com/integrations/",
+	"homepage": "https://www.mailslurp.com/docs/n8n/",
 	"author": {
 		"name": "MailSlurp",
 		"email": "contact@mailslurp.dev"
@@ -27,7 +27,8 @@
 		"lint": "n8n-node lint",
 		"test": "npm run build && node --test tests/*.test.cjs",
 		"test:live": "node tests/live-email.mjs",
-		"prepublishOnly": "npm run lint && npm run build"
+		"prepublishOnly": "npm run lint && npm run build",
+		"test:live:operations": "npm run build && node tests/live-operations.mjs"
 	},
 	"files": [
 		"dist",

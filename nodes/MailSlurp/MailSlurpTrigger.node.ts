@@ -21,10 +21,70 @@ interface RegisteredWebhook {
 	enabled?: boolean;
 }
 
+const EVENTS = [
+	{
+		name: 'Bounce',
+		value: 'BOUNCE',
+		description: 'Triggers when an email sent from MailSlurp bounces',
+	},
+	{
+		name: 'Device Preview Finished',
+		value: 'DEVICE_PREVIEW_COMPLETED',
+		description: 'Triggers when a device preview finishes rendering, wherever it was started',
+	},
+	{
+		name: 'Device Preview Reviewed',
+		value: 'DEVICE_PREVIEW_REVIEWED',
+		description: 'Triggers when someone approves or requests changes to a device preview',
+	},
+	{
+		name: 'Inbox Placement Test Finished',
+		value: 'INBOX_PLACEMENT_COMPLETED',
+		description: 'Triggers when an inbox placement test finishes, including scheduled tests',
+	},
+	{
+		name: 'New Email',
+		value: 'NEW_EMAIL',
+		description: 'Triggers when the selected inbox receives an email',
+	},
+	{
+		name: 'New SMS',
+		value: 'NEW_SMS',
+		description: 'Triggers when the selected number receives an SMS',
+	},
+	{
+		name: 'Tracked Email Opened',
+		value: 'TRACKED_EMAIL_OPENED',
+		description: 'Triggers when a recipient opens an email you track with MailSlurp',
+	},
+	{
+		name: 'Tracked Email Replied',
+		value: 'TRACKED_EMAIL_REPLIED',
+		description: 'Triggers when a recipient replies to an email you track with MailSlurp',
+	},
+	{
+		name: 'Tracked Link Clicked',
+		value: 'TRACKED_LINK_CLICKED',
+		description: 'Triggers when a recipient clicks a link in an email you track with MailSlurp',
+	},
+];
+const ACCOUNT_EVENTS = EVENTS.map(({ value }) => value).filter(
+	(value) => value !== 'NEW_EMAIL' && value !== 'NEW_SMS',
+);
+
 function registration(context: IHookFunctions) {
 	const url = context.getNodeWebhookUrl('default');
 	if (!url) throw new NodeOperationError(context.getNode(), 'n8n did not provide a webhook URL.');
 	const eventName = context.getNodeParameter('event') as string;
+	if (ACCOUNT_EVENTS.includes(eventName)) {
+		return {
+			url,
+			eventName,
+			name: 'n8n MailSlurp Trigger',
+			path: '/webhooks',
+			filter: {},
+		};
+	}
 	const email = eventName === 'NEW_EMAIL';
 	const resourceId = (context.getNodeParameter(email ? 'inboxId' : 'phoneId') as string).trim();
 	if (!resourceId)
@@ -47,10 +107,11 @@ export class MailSlurpTrigger implements INodeType {
 		name: 'mailSlurpTrigger',
 		icon: { light: 'file:mailslurp.svg', dark: 'file:mailslurp.svg' },
 		group: ['trigger'],
-		subtitle: '={{$parameter["event"] === "NEW_EMAIL" ? "New Email" : "New SMS"}}',
+		subtitle: `={{ (${JSON.stringify(Object.fromEntries(EVENTS.map(({ name, value }) => [value, name])))})[$parameter["event"]] }}`,
 		version: 1,
 		codex,
-		description: 'Start a workflow when a MailSlurp inbox or phone number receives a message',
+		description:
+			'Start a workflow when MailSlurp receives a message or a preview, placement test or tracked email changes',
 		defaults: { name: 'MailSlurp Trigger' },
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
@@ -69,18 +130,7 @@ export class MailSlurpTrigger implements INodeType {
 				name: 'event',
 				type: 'options',
 				default: 'NEW_EMAIL',
-				options: [
-					{
-						name: 'New Email',
-						value: 'NEW_EMAIL',
-						description: 'Triggers when the selected inbox receives an email',
-					},
-					{
-						name: 'New SMS',
-						value: 'NEW_SMS',
-						description: 'Triggers when the selected number receives an SMS',
-					},
-				],
+				options: EVENTS,
 			},
 			{
 				displayName: 'Inbox ID',
@@ -193,6 +243,11 @@ export class MailSlurpTrigger implements INodeType {
 			body: { signature, messageId },
 		});
 		if (!verified.isValid) return reject();
+		if (ACCOUNT_EVENTS.includes(eventName)) {
+			const event: IDataObject = { ...body };
+			delete event.webhookName;
+			return { workflowData: [this.helpers.returnJsonArray(event)] };
+		}
 		const event: IDataObject = { messageId, webhookId, eventName };
 		if (eventName === 'NEW_EMAIL') {
 			event.inboxId = body.inboxId;

@@ -19,6 +19,11 @@ const smsEvent = {
 	messageId: 'fixture-sms-event', eventName: 'NEW_SMS', webhookId: 'registered-sms-webhook',
 	smsId: 'fixture-sms',
 };
+const campaignEvent = {
+	messageId: 'fixture-campaign-event', eventName: 'NEW_EMAIL', webhookId: 'campaign-webhook',
+	inboxId: 'campaign-inbox', emailId: 'campaign-email',
+};
+const campaign = { resumeUrl: null, renderPolls: 0, shared: false, resumeDeleted: false, finished: false };
 const submissions = [];
 const placementRecipients = ['seed-1@fixture.test', 'seed-2@fixture.test'];
 const renderRecipient = 'render@fixture.test';
@@ -156,6 +161,53 @@ const server = createServer({
 			case 'GET /webhooks/paginated':
 				result = { content: [], last: true };
 				break;
+			case 'POST /inboxes/campaign-inbox/webhooks':
+				assert.equal(body.eventName, 'NEW_EMAIL');
+				webhooks.CAMPAIGN_EMAIL = body.url;
+				result = { id: campaignEvent.webhookId };
+				break;
+			case 'POST /emails/campaign-email/audit':
+				result = { id: 'campaign-audit', analysis: { healthScore: 92, status: 'HEALTHY' } };
+				break;
+			case 'POST /emails/campaign-email/device-previews':
+				result = { run: { runId: 'campaign-run', status: 'QUEUED' } };
+				break;
+			case 'POST /webhooks':
+				assert.equal(body.eventName, 'DEVICE_PREVIEW_COMPLETED');
+				assert.equal(body.entityId, 'campaign-run');
+				assert.match(body.name, /^n8n resume: /);
+				assert.match(body.url, /^http:\/\/localhost:5678\/webhook-waiting\//);
+				campaign.resumeUrl = body.url;
+				result = { id: 'campaign-resume-webhook' };
+				break;
+			case 'GET /emails/device-previews/campaign-run':
+				campaign.renderPolls++;
+				result = { runId: 'campaign-run', status: 'CAPTURING' };
+				break;
+			case 'GET /emails/device-previews/campaign-run/results':
+				assert.ok(campaign.resumed, 'Read results only after the resume event');
+				result = { run: { runId: 'campaign-run', status: 'COMPLETE' }, targets: [], screenshots: [] };
+				break;
+			case 'POST /emails/device-previews/campaign-run/share-links':
+				campaign.shared = true;
+				result = { shareUrl: 'https://app.mailslurp.com/device-previews/shared?token=fixture' };
+				break;
+			case 'DELETE /webhooks/campaign-resume-webhook':
+				campaign.resumeDeleted = true;
+				result = {};
+				break;
+			case 'POST /_test/resume-campaign': {
+				assert.ok(campaign.resumeUrl, 'The workflow must register a resume webhook first');
+				campaign.resumed = true;
+				const resume = await fetch(campaign.resumeUrl, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', 'x-message-id': 'resume-event' },
+					body: JSON.stringify({ messageId: 'resume-event', eventName: 'DEVICE_PREVIEW_COMPLETED', runId: 'campaign-run', status: 'COMPLETE' }),
+				});
+				assert.equal(resume.status, 200, `Resume returned ${resume.status}`);
+				result = { resumed: true };
+				break;
+			}
 			case 'POST /inboxes/test-inbox/webhooks':
 				assert.equal(body.eventName, 'NEW_EMAIL');
 				webhooks.NEW_EMAIL = body.url;
@@ -168,7 +220,7 @@ const server = createServer({
 				break;
 			case 'POST /webhooks/verify':
 				result = {
-					isValid: [emailEvent.messageId, smsEvent.messageId].includes(body.messageId) &&
+					isValid: [emailEvent.messageId, smsEvent.messageId, campaignEvent.messageId].includes(body.messageId) &&
 						body.signature === 'fixture-signature',
 				};
 				break;
@@ -183,10 +235,11 @@ const server = createServer({
 				result = { result: { reference: 'ORDER-42' } };
 				break;
 			case 'POST /_test/deliver':
+			case 'POST /_test/deliver-campaign':
 			case 'POST /_test/deliver-sms': {
-				const event = url.pathname === '/_test/deliver' ? emailEvent : smsEvent;
+				const event = { '/_test/deliver': emailEvent, '/_test/deliver-campaign': campaignEvent }[url.pathname] ?? smsEvent;
 				const validSignature = url.searchParams.get('signature') !== 'invalid';
-				const target = new URL(webhooks[event.eventName]);
+				const target = new URL(webhooks[event === campaignEvent ? 'CAMPAIGN_EMAIL' : event.eventName]);
 				assert.ok(['localhost', '127.0.0.1'].includes(target.hostname));
 				const delivery = await fetch(target, {
 					method: 'POST',
@@ -202,7 +255,7 @@ const server = createServer({
 				break;
 			}
 			case 'GET /_test/status':
-				result = { emailId: received?.id ?? null, subject: received?.subject, webhooks, placementResults, renderResults, warmupAnalytics };
+				result = { emailId: received?.id ?? null, subject: received?.subject, webhooks, placementResults, renderResults, warmupAnalytics, campaign };
 				break;
 			default:
 				throw new Error(`Unexpected fixture request ${request.method} ${url.pathname}`);

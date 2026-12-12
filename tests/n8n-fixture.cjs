@@ -47,6 +47,14 @@ function prepare() {
 			__rl: true, value: invoiceTable, mode: 'name',
 		};
 	});
+	patchExample('campaign-preview-to-slack', (workflow) => {
+		workflow.id = 'mailslurpPreviewDemo';
+		workflow.nodes.find(({ name }) => name === 'New campaign email').parameters.inboxId = 'campaign-inbox';
+		const post = workflow.nodes.find(({ name }) => name === 'Post to Slack');
+		post.type = 'n8n-nodes-base.noOp';
+		post.typeVersion = 1;
+		post.parameters = {};
+	});
 	patchExample('inbound-sms-extraction', (workflow) => {
 		workflow.id = 'mailslurpSmsDemo';
 		workflow.nodes.find(({ name }) => name === 'New SMS').parameters.phoneId = 'test-phone';
@@ -114,7 +122,7 @@ async function checkTriggers() {
 	const tables = await createFixtureTables();
 	await eventually(async () => {
 		const { webhooks } = await status('/_test/status');
-		return webhooks.NEW_EMAIL && webhooks.NEW_SMS;
+		return webhooks.NEW_EMAIL && webhooks.NEW_SMS && webhooks.CAMPAIGN_EMAIL;
 	});
 	const db = new DatabaseSync('/home/node/.n8n/database.sqlite', { readOnly: true });
 	try {
@@ -130,6 +138,18 @@ async function checkTriggers() {
 			await status(path, 'POST');
 			await eventually(() => count.get(workflowId).completed === 2);
 		}
+
+		const executions = db.prepare('SELECT status FROM execution_entity WHERE workflowId = ? ORDER BY id');
+		await status('/_test/deliver-campaign', 'POST');
+		await eventually(() => executions.all('mailslurpPreviewDemo').some(({ status }) => status === 'waiting'));
+		const paused = (await status('/_test/status')).campaign;
+		assert.equal(paused.renderPolls, 1, 'Check the run once before pausing');
+		assert.equal(paused.shared, false, 'Pause before reading screenshots');
+		await status('/_test/resume-campaign', 'POST');
+		await eventually(() => executions.all('mailslurpPreviewDemo').at(-1)?.status === 'success');
+		const finished = (await status('/_test/status')).campaign;
+		assert.ok(finished.shared && finished.resumeDeleted, 'Share the preview and remove the resume webhook after resuming');
+		console.log('Verified the preview workflow pauses at the Wait node and resumes on the MailSlurp event.');
 
 		const invoice = db.prepare(`SELECT email_id, invoice_number, total, currency FROM "${tables[invoiceTable]}"`);
 		assert.deepEqual(invoice.all().map((row) => ({ ...row })), [

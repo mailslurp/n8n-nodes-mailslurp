@@ -1,0 +1,354 @@
+{
+	"name": "MailSlurp | Hold a campaign until a reviewer approves its device preview",
+	"nodes": [
+		{
+			"id": "0458ffb6-82d9-55b0-9d68-966b7b6a660e",
+			"name": "Start manually",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [
+				0,
+				0
+			],
+			"parameters": {}
+		},
+		{
+			"id": "bbc515ee-330b-5d0a-ba03-6176f7769a12",
+			"name": "Campaign",
+			"type": "n8n-nodes-base.code",
+			"typeVersion": 2,
+			"position": [
+				220,
+				0
+			],
+			"parameters": {
+				"jsCode": "return [{ json: {\n  subject: 'December newsletter',\n  html: '<html><body><h1>December newsletter</h1><p>Replace this with your campaign HTML.</p></body></html>',\n} }];"
+			}
+		},
+		{
+			"id": "3ac00f0c-195e-5804-9546-fb4afab6bed6",
+			"name": "Preview on devices",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				440,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "renderHtml",
+				"html": "={{ $json.html }}",
+				"subject": "={{ $json.subject }}",
+				"targetKeys": "",
+				"qa": false
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "aa5a1ae4-4f53-50cf-96a1-8ab59ab3f4c2",
+			"name": "Create share link",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				660,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "createShareLink",
+				"renderId": "={{ $json.run.runId }}",
+				"label": "Approval"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "de50f9ba-28c1-55de-aab5-d733508576e7",
+			"name": "Ask for approval",
+			"type": "n8n-nodes-base.slack",
+			"typeVersion": 2.3,
+			"position": [
+				880,
+				0
+			],
+			"parameters": {
+				"select": "channel",
+				"channelId": {
+					"__rl": true,
+					"value": "#email-qa",
+					"mode": "name"
+				},
+				"text": "=Please review *{{ $('Campaign').first().json.subject }}* on real devices and approve or request changes: {{ $json.shareUrl }}",
+				"otherOptions": {}
+			}
+		},
+		{
+			"id": "67a395f4-fc3f-58ac-992d-959c6599265d",
+			"name": "Resume on review",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1100,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "resumeOnEvent",
+				"event": "DEVICE_PREVIEW_REVIEWED",
+				"entityId": "={{ $('Preview on devices').first().json.run.runId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "c921bcff-a8f9-556e-ae7d-dd392f4b35cd",
+			"name": "Wait for review",
+			"type": "n8n-nodes-base.wait",
+			"typeVersion": 1.1,
+			"position": [
+				1320,
+				0
+			],
+			"parameters": {
+				"resume": "webhook",
+				"httpMethod": "POST",
+				"limitWaitTime": true,
+				"limitType": "afterTimeInterval",
+				"resumeAmount": 3,
+				"resumeUnit": "days",
+				"options": {}
+			},
+			"webhookId": "2bbfe60b-9948-5201-80f6-b7163d1e2778"
+		},
+		{
+			"id": "05e4967d-fa80-59e5-a2a2-8d3ae4c80bbc",
+			"name": "Remove resume webhook",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1540,
+				0
+			],
+			"parameters": {
+				"resource": "webhook",
+				"operation": "deleteWebhook",
+				"webhookId": "={{ $('Resume on review').first().json.webhookId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "2472d346-154f-5568-aa2f-4b5f81ddd4d6",
+			"name": "Get review",
+			"type": "n8n-nodes-mailslurp.mailSlurp",
+			"typeVersion": 1,
+			"position": [
+				1760,
+				0
+			],
+			"parameters": {
+				"resource": "render",
+				"operation": "getReview",
+				"renderId": "={{ $('Preview on devices').first().json.run.runId }}"
+			},
+			"credentials": {
+				"mailSlurpApi": {
+					"id": "MAILSLURP_CREDENTIAL",
+					"name": "MailSlurp API"
+				}
+			}
+		},
+		{
+			"id": "2cc97ec9-83c0-56a4-91bb-7df330ef7870",
+			"name": "Approved?",
+			"type": "n8n-nodes-base.if",
+			"typeVersion": 1,
+			"position": [
+				1980,
+				0
+			],
+			"parameters": {
+				"conditions": {
+					"boolean": [
+						{
+							"value1": "={{ $json.latest?.decision === 'APPROVED' }}",
+							"operation": "equal",
+							"value2": true
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "299de942-ce82-54fe-b2cf-f33e18d7cb92",
+			"name": "Schedule the campaign",
+			"type": "n8n-nodes-base.noOp",
+			"typeVersion": 1,
+			"position": [
+				2200,
+				-100
+			],
+			"parameters": {}
+		},
+		{
+			"id": "da40dde6-7532-507e-93fa-3e85226e4b9a",
+			"name": "Report requested changes",
+			"type": "n8n-nodes-base.slack",
+			"typeVersion": 2.3,
+			"position": [
+				2200,
+				100
+			],
+			"parameters": {
+				"select": "channel",
+				"channelId": {
+					"__rl": true,
+					"value": "#email-qa",
+					"mode": "name"
+				},
+				"text": "=Changes requested on *{{ $('Campaign').first().json.subject }}*: {{ $('Get review').first().json.latest?.comment || 'no comment' }}",
+				"otherOptions": {}
+			}
+		}
+	],
+	"connections": {
+		"Start manually": {
+			"main": [
+				[
+					{
+						"node": "Campaign",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Campaign": {
+			"main": [
+				[
+					{
+						"node": "Preview on devices",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Preview on devices": {
+			"main": [
+				[
+					{
+						"node": "Create share link",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Create share link": {
+			"main": [
+				[
+					{
+						"node": "Ask for approval",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Ask for approval": {
+			"main": [
+				[
+					{
+						"node": "Resume on review",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Resume on review": {
+			"main": [
+				[
+					{
+						"node": "Wait for review",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Wait for review": {
+			"main": [
+				[
+					{
+						"node": "Remove resume webhook",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Remove resume webhook": {
+			"main": [
+				[
+					{
+						"node": "Get review",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Get review": {
+			"main": [
+				[
+					{
+						"node": "Approved?",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Approved?": {
+			"main": [
+				[
+					{
+						"node": "Schedule the campaign",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[
+					{
+						"node": "Report requested changes",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

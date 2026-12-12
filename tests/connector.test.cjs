@@ -244,3 +244,109 @@ test('example workflows refer to registered operations, parameters and real conn
 		}
 	}
 });
+
+test('extracts verification codes as text from email and SMS', async () => {
+	const email = await action('extractEmailCode', { emailId: 'mail' }, [
+		{ found: true, code: '048271', methodUsed: 'PATTERN', candidates: [{ code: '048271' }] },
+	]);
+	assert.equal(email.calls[0].url, '/emails/mail/codes');
+	assert.equal(email.calls[0].body.method, 'AUTO');
+	assert.deepEqual(email.items[0], { found: true, code: '048271', method: 'PATTERN', candidates: ['048271'] });
+	const sms = await action('extractSmsCode', { smsId: 'text' }, [{ found: false }]);
+	assert.equal(sms.calls[0].url, '/sms/text/codes');
+	assert.deepEqual(sms.items[0], { found: false, code: '', method: '', candidates: [] });
+});
+
+test('checks a message with one AI assertion per line', async () => {
+	const { calls, items } = await action('checkMessage', {
+		messageType: 'SMS', messageId: 'text', checks: 'Includes a code\n\n  Mentions the brand  ',
+	}, [{
+		successful: false, status: 'FAILED', failedAssertionIds: ['check_2'], summary: 'One failed',
+		assertions: [{ id: 'check_1', status: 'PASSED', reason: 'ok' }, { id: 'check_2', status: 'FAILED', reason: 'no' }],
+	}]);
+	assert.equal(calls[0].url, '/ai/messages/assert');
+	assert.deepEqual(calls[0].body.message, { type: 'SMS', id: 'text' });
+	assert.deepEqual(calls[0].body.assertions.map(({ prompt }) => prompt), ['Includes a code', 'Mentions the brand']);
+	assert.equal(items[0].passed, false);
+	assert.equal(items[0].failedCount, 1);
+	assert.equal(items[0].checks[1].check, 'Mentions the brand');
+});
+
+test('shares, reviews and reads a device preview review', async () => {
+	const share = await action('createShareLink', { renderId: 'run' }, [{ shareUrl: 'https://share' }]);
+	assert.equal(share.calls[0].url, '/emails/device-previews/run/share-links');
+	assert.deepEqual(share.calls[0].body, { label: undefined });
+	const review = await action('reviewRender', { renderId: 'run', decision: 'CHANGES_REQUESTED', comment: 'Fix logo' }, [{ id: 'r' }]);
+	assert.deepEqual(review.calls[0].body, { decision: 'CHANGES_REQUESTED', comment: 'Fix logo' });
+	const read = await action('getReview', { renderId: 'run' }, [{ status: 'APPROVED' }]);
+	assert.equal(read.calls[0].method, 'GET');
+	assert.equal(read.calls[0].url, '/emails/device-previews/run/review');
+});
+
+test('tracks an email for one recipient and runs a saved placement schedule', async () => {
+	const tracked = await action('trackEmail', { html: '<p>Hi</p>', recipient: 'jane@example.com', campaign: 'Dec' }, [
+		{ batchId: 'batch', emails: [{ id: 'tracked', recipient: 'jane@example.com', html: '<p>Hi</p><img>' }] },
+	]);
+	assert.equal(tracked.calls[0].url, '/email-tracking/emails');
+	assert.deepEqual(tracked.calls[0].body.recipients, [{ email: 'jane@example.com' }]);
+	assert.deepEqual(tracked.items[0], { trackedEmailId: 'tracked', recipient: 'jane@example.com', html: '<p>Hi</p><img>', batchId: 'batch' });
+	const run = await action('runPlacementSchedule', { scheduleId: 'weekly' }, [{ id: 'exec', status: 'SENDING', inboxPlacementRunId: 'test' }]);
+	assert.equal(run.calls[0].url, '/inbox-placement-tests/automations/schedules/weekly/run');
+	assert.equal(run.items[0].testId, 'test');
+});
+
+test('checks domains, blacklists and addresses', async () => {
+	const domain = await action('checkDomain', { domain: 'example.com' }, [{ healthScore: 90 }]);
+	assert.deepEqual(domain.calls[0].body, { domain: 'example.com', dkimSelector: undefined });
+	await assert.rejects(action('checkBlacklist', {}, []), /domain or an IP address/);
+	const blacklist = await action('checkBlacklist', { ipAddress: '192.0.2.1' }, [{ listed: false }]);
+	assert.deepEqual(blacklist.calls[0].body, { domain: undefined, ipAddress: '192.0.2.1' });
+	const addresses = await action('validateAddresses', { emailAddresses: 'a@example.com, bad' }, [
+		{ validEmailAddresses: ['a@example.com'], invalidEmailAddresses: ['bad'] },
+	]);
+	assert.deepEqual(addresses.calls[0].body, { emailAddressList: ['a@example.com', 'bad'] });
+	assert.equal(addresses.items[0].allValid, false);
+});
+
+test('registers a resume webhook for one run and reports a run that already finished', async () => {
+	const { calls, items } = await action('resumeOnEvent', {
+		event: 'DEVICE_PREVIEW_COMPLETED', entityId: 'run', resumeUrl: 'https://n8n.example/webhook-waiting/1',
+	}, [
+		{ content: [{ id: 'old', name: 'n8n resume: X' }, { id: 'keep', name: 'Someone else' }] },
+		{},
+		{ id: 'hook' },
+		{ status: 'COMPLETE' },
+	]);
+	assert.equal(calls[0].url, '/webhooks/paginated');
+	assert.equal(calls[1].method, 'DELETE');
+	assert.equal(calls[1].url, '/webhooks/old');
+	assert.equal(calls[2].url, '/webhooks');
+	assert.deepEqual(calls[2].body, {
+		url: 'https://n8n.example/webhook-waiting/1', eventName: 'DEVICE_PREVIEW_COMPLETED', entityId: 'run',
+		name: 'n8n resume: DEVICE_PREVIEW_COMPLETED run', tags: ['n8n'],
+	});
+	assert.deepEqual(items[0], { webhookId: 'hook', event: 'DEVICE_PREVIEW_COMPLETED', entityId: 'run', status: 'COMPLETE', alreadyFinished: true });
+	await assert.rejects(action('resumeOnEvent', { event: 'TRACKED_EMAIL_REPLIED', entityId: 't', resumeUrl: '' }, []), /Resume URL/);
+	const removed = await action('deleteWebhook', { webhookId: 'hook' }, [Object.assign(new Error('gone'), { statusCode: 404 })]);
+	assert.deepEqual(removed.items[0], { webhookId: 'hook', deleted: false });
+});
+
+test('registers account events and passes through a verified placement payload', async () => {
+	const trigger = new MailSlurpTrigger();
+	const payload = {
+		messageId: 'event', webhookId: 'webhook', eventName: 'INBOX_PLACEMENT_COMPLETED', webhookName: 'n8n MailSlurp Trigger',
+		testRunId: 'test', status: 'COMPLETE', inboxRate: 85,
+	};
+	const { ctx, calls } = mock({ event: 'INBOX_PLACEMENT_COMPLETED' }, [{ id: 'webhook' }, { isValid: true }], {
+		getHeaderData: () => ({ 'x-message-id': 'event', 'x-signature': 'signature' }),
+		getBodyData: () => payload,
+		getResponseObject: () => ({ status: () => ({ json() {} }) }),
+	});
+	assert.equal(await trigger.webhookMethods.default.create.call(ctx), true);
+	assert.equal(calls[0].url, '/webhooks');
+	assert.deepEqual(calls[0].body, { url: 'https://example.test/webhook/test', eventName: 'INBOX_PLACEMENT_COMPLETED', name: 'n8n MailSlurp Trigger' });
+	const result = await trigger.webhook.call(ctx);
+	const { webhookName, ...expected } = payload;
+	assert.deepEqual(result.workflowData[0][0].json, expected);
+	assert.ok(webhookName);
+});

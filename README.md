@@ -8,14 +8,17 @@ render and audit email, monitor warmup, and return structured message data in n8
 | Resource | Operations |
 | --- | --- |
 | Inbox | Create, find by name, get, get or create by name, and list |
-| Email | Send, reply, get, list, wait for a matching email, and list or download attachments |
-| SMS | List existing phone numbers, send, get, list, and wait for SMS |
-| Inbox Placement | Prepare a test, confirm sending, get status, results and analysis |
-| Device Render | Reserve an ingest address, get ingest status, render from email or HTML, list targets, and get the run and results |
+| Email | Send, reply, forward, get, list, wait for a matching email, extract a verification code, list or download attachments, and read attachment text |
+| SMS | List existing phone numbers, send, get, list, wait for SMS, and extract a verification code |
+| AI Extraction | Validate an output schema, extract from email, SMS, or an attachment, and check a message with yes-or-no questions |
+| Device Render | Reserve an ingest address, get ingest status, render from email or HTML, list targets, get the run and results, create a share link, and approve, request changes or read the review |
 | Email Audit | Audit stored email or HTML and retrieve a saved audit |
-| AI Extraction | Validate an output schema and extract from email, SMS, or an attachment |
+| Email Tracking | Add open and click tracking to HTML you send with any service, and read a tracked email's activity |
+| Inbox Placement | Prepare a test, confirm sending, get status, results and analysis, list saved schedules and run one now |
+| Deliverability Check | Check a domain's SPF, DKIM, DMARC, BIMI, MX and MTA-STS records, check blocklists, and validate addresses |
 | Email Warmup | Create and list programs, read status/readiness/analytics, and explicitly start, pause, resume and stop |
-| MailSlurp Trigger | Start a workflow on new email in an inbox or new SMS on a phone number |
+| Webhook | Resume a waiting workflow when one render run finishes or is reviewed, a placement test finishes or a tracked email is replied to, and delete a webhook |
+| MailSlurp Trigger | Start a workflow on new email or SMS, a finished or reviewed device preview, a finished placement test, a tracked email open, click or reply, or a bounce |
 
 Add a **MailSlurp API** credential in n8n. The key is passed as the `x-api-key` header to
 `api.mailslurp.com`. See the [MailSlurp API reference](https://www.mailslurp.com/docs/api/).
@@ -32,6 +35,14 @@ webhook, checks its signature and emits identifiers. Use **Get Email** or **Get 
 need the message. Design writes around the email/SMS ID because webhook delivery can be retried.
 Use the execution error output for timed-out waits and reconcile a failed or ambiguous send
 before replaying it.
+
+Device previews and placement tests take minutes. **Resume Workflow on Event** registers a
+MailSlurp webhook for one run, test or tracked email that posts to the next Wait node's resume
+URL (`$execution.resumeUrl`). Set that Wait node to resume on a webhook call with the POST method
+and a time limit. The step returns `alreadyFinished` when a run or test finished before the
+webhook existed: route that case past the Wait node with an IF node. After the Wait node, read
+the results and remove the webhook with **Delete Webhook**. Resume webhooks left by stopped
+workflows are removed after seven days.
 
 ## Import an example
 
@@ -70,6 +81,14 @@ on each MailSlurp node.
 
 - [Monitor warmup readiness](examples/warmup-readiness.json) reads readiness and activity
   for an existing program. The workflow uses read operations and can be scheduled.
+- [Preview each campaign and post it to Slack](examples/campaign-preview-to-slack.json) starts
+  when a campaign reaches a MailSlurp inbox, audits it, previews it on devices, waits for the
+  screenshots and posts the audit score and a share link to Slack.
+- [Hold a campaign until it is approved](examples/campaign-approval.json) previews campaign HTML,
+  asks reviewers in Slack, waits until someone approves or requests changes, then continues only
+  on approval.
+- [Weekly placement alert](examples/weekly-placement-alert.json) runs a saved placement schedule
+  every Monday, waits for the results and alerts Slack when the inbox rate is below 80%.
 
 The ESP examples use 75-second n8n Wait steps between status requests. Use your ESP's native
 node in place of the SMTP step if you send campaigns through its API. Update the acceptance
@@ -91,7 +110,8 @@ verification, and example references. To test the packaged connector on n8n 2.50
 fixture API, run `bash tests/import-workflows.sh` after building. It exercises actual n8n
 workflows for HTTP Request, email waits, a verification-code check, email and SMS webhook
 replays, ESP placement,
-device rendering and warmup. The fixture uses a local API and SMTP server. Docker and OpenSSL are required.
+device rendering, warmup, and a preview workflow that pauses at a Wait node until the fixture
+sends the completion event. The fixture uses a local API and SMTP server. Docker and OpenSSL are required.
 
 For a live test, configure the inbound extraction workflow on an externally reachable n8n test
 instance with the permanent MailSlurp smoke-test account. Save successful workflow executions,
@@ -99,6 +119,11 @@ then set `MAILSLURP_SMOKE_API_KEY`, `N8N_URL`, `N8N_API_KEY` and `N8N_WORKFLOW_I
 run `npm run test:live`. The script sends a synthetic invoice, verifies the persisted row in n8n
 and cleans up its temporary sender inbox. The demo inbox and records are kept for inspection.
 The same check can run via the manual **Live email smoke test** GitHub workflow.
+
+`MAILSLURP_SMOKE_API_KEY=... npm run test:live:operations` runs the newer operations against the
+MailSlurp API without n8n: verification codes, AI checks, forwarding, tracking, domain and address
+checks, placement schedules, a device preview with a share link and review, and a resume webhook
+that MailSlurp calls when the preview finishes. It deletes its temporary inboxes and webhooks.
 
 ## Release
 

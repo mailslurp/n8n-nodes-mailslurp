@@ -39,7 +39,7 @@ EOF_CREDENTIALS
       n8n execute --id="$id" > /tmp/execution.log 2>&1 || { tail -95 /tmp/execution.log; exit 1; }
     done
     node /test-scripts/n8n-fixture.cjs examples
-    for id in mailslurpTriggerDemo mailslurpSmsDemo; do
+    for id in mailslurpTriggerDemo mailslurpSmsDemo mailslurpPreviewDemo; do
       n8n publish:workflow --id="$id" > /tmp/publish.log || { cat /tmp/publish.log; exit 1; }
     done
     n8n start > /tmp/server.log 2>&1 &
