@@ -8,7 +8,7 @@ render and audit email, monitor warmup, and return structured message data in n8
 | Resource | Operations |
 | --- | --- |
 | Inbox | Create, find by name, get, get or create by name, and list |
-| Email | Send, reply, forward, get, list, wait for a matching email, extract a verification code, list or download attachments, and read attachment text |
+| Email | Send, reply, forward, get, list, wait for a matching email or sandbox capture, extract a verification code, list or download attachments, and read attachment text |
 | SMS | List existing phone numbers, send, get, list, wait for SMS, and extract a verification code |
 | AI Extraction | Validate an output schema, extract from email, SMS, or an attachment, and check a message with yes-or-no questions |
 | Device Render | Reserve an ingest address, get ingest status, render from email or HTML, list targets, get the run and results, create a share link, and approve, request changes or read the review |
@@ -43,6 +43,14 @@ and a time limit. The step returns `alreadyFinished` when a run or test finished
 webhook existed: route that case past the Wait node with an IF node. After the Wait node, read
 the results and remove the webhook with **Delete Webhook**. Resume webhooks left by stopped
 workflows are removed after seven days.
+
+## Check an SMTP sandbox capture
+
+1. Import the [built-in HTTP Request workflow](examples/http-sandbox-capture.json) and choose a Header Auth credential with name `x-api-key` and your MailSlurp API key as the value. Or use the [native workflow](examples/sandbox-capture.json) with a build that includes **Email → Wait for Captured Email** and select a MailSlurp credential.
+2. Replace the sample sandbox inbox UUID and recipient in **Test settings** or the native node. Use the [capture-only SMTP login](https://www.mailslurp.com/product/email-sandbox/) in staging. Start the workflow and trigger the staging action within 25 seconds. Neither workflow sends mail.
+3. Branch on `found`. A match includes the sent email ID, recipient, subject, timestamp and dashboard URL. A wait timeout returns `found: false`. Other errors stop the workflow. For automated tests, record the start timestamp before triggering the app and map it into the wait. Use one distinct recipient per parallel test and optionally filter by a literal subject fragment.
+
+**Wait for Email** reads inbound messages. The capture wait reads virtual sends in **Sent**. Use synthetic data. The native action fetches content only with **Include Body** enabled. The HTTP workflow handles the full API response in an intermediate node and strips it from the result. Both examples disable saved execution data. Subjects, intermediate data and optional bodies can still expose codes or reset links in the editor or logs.
 
 ## Import an example
 

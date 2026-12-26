@@ -21,6 +21,15 @@ function patchExample(name, update) {
 }
 
 function prepare() {
+	patchExample('http-sandbox-capture', (workflow) => { workflow.id = 'msHttpCaptureDemo'; });
+	patchExample('sandbox-capture', (workflow) => { workflow.id = 'mailslurpCaptureDemo'; });
+	for (const name of ['http-sandbox-capture', 'sandbox-capture']) {
+		const original = readFileSync(`${fixtureDirectory}/${name}.json`, 'utf8');
+		const miss = JSON.parse(original.replaceAll('qa@example.test', 'absent@example.test'));
+		miss.id += 'Miss';
+		miss.name += ' timeout';
+		writeFileSync(`${fixtureDirectory}/${name}-miss.json`, JSON.stringify(miss));
+	}
 	patchExample('wait-for-email', (workflow) => { workflow.id = 'mailslurpWaitDemo'; });
 	patchExample('otp-email-test', (workflow) => { workflow.id = 'mailslurpOtpDemo'; });
 	patchExample('http-request-email', (workflow) => { workflow.id = 'mailslurpHttpDemo'; });
@@ -182,13 +191,24 @@ async function main() {
 			console.log('Verified the OTP workflow preserves the leading zero in the extracted code.');
 			break;
 		}
+		case 'capture': {
+			const execution = readFileSync('/tmp/execution.log', 'utf8');
+			if (process.argv[3].endsWith('Miss')) {
+				assert.match(execution, /"found":\s*false/);
+				assert.match(execution, /"recipient":\s*"absent@example.test"/);
+			} else {
+				assert.match(execution, /"found":\s*true/);
+				assert.match(execution, /"recipient":\s*"qa@example.test"/);
+			}
+			break;
+		}
 		case 'examples': {
 			const fixture = await status('/_test/status');
 			assert.match(fixture.subject, /^n8n HTTP example /);
 			assert.ok(fixture.placementResults, 'The ESP test must return completed placement results.');
 			assert.ok(fixture.renderResults, 'The ESP render must return completed render results.');
 			assert.ok(fixture.warmupAnalytics, 'The warmup workflow must fetch delivery analytics.');
-			console.log('Verified the HTTP Request, ESP placement, ESP device render, and warmup workflows in n8n.');
+			console.log('Verified native and HTTP sandbox capture, HTTP Request, ESP placement, ESP device render, and warmup workflows in n8n.');
 			break;
 		}
 		case 'trigger':

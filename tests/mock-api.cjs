@@ -102,6 +102,21 @@ const server = createServer({
 				sent = body;
 				result = { id: 'sent-email' };
 				break;
+			case 'GET /inboxes/10000000-0000-4000-8000-000000000002/sent/wait-for-captured':
+				if (url.searchParams.get('to') === 'absent@example.test') {
+					response.writeHead(408, { 'Content-Type': 'application/json' }).end('{}');
+					return;
+				}
+				assert.equal(url.searchParams.get('to'), 'qa@example.test');
+				assert.equal(url.searchParams.get('timeout'), '25000');
+				assert.ok(Math.abs(Date.now() - Date.parse(url.searchParams.get('since'))) < 60000);
+				result = {
+					id: '10000000-0000-4000-8000-000000000001',
+					inboxId: '10000000-0000-4000-8000-000000000002',
+					virtualSend: true, transport: 'PUBLIC_EMAIL', to: ['qa@example.test'],
+					createdAt: new Date().toISOString(), subject: 'Reset password',
+				};
+				break;
 			case 'POST /waitForMatchingEmails':
 				assert.equal(url.searchParams.get('inboxId'), inbox.id);
 				assert.equal(url.searchParams.get('since'), inbox.createdAt);

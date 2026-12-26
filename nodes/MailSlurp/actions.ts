@@ -375,6 +375,78 @@ export async function executeOperation(
 			return request<IDataObject>(context, 'PUT', `/emails/${id('emailId')}`, {
 				body: { body: text('body'), isHTML: bool('isHtml') },
 			});
+		case 'waitCapturedEmail': {
+			const inboxId = string('inboxId').toLowerCase();
+			const to = string('to');
+			const start = string('since');
+			const subject = string('subject');
+			const timeout = number('timeoutSeconds', 1, 25) * 1000;
+			const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+			if (
+				!uuid.test(inboxId) ||
+				!/^[^,\s@]+@[^,\s@]+$/.test(to) ||
+				!/^\d{4}-\d\d-\d\dT\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/i.test(start) ||
+				!Number.isFinite(Date.parse(start))
+			) {
+				throw new NodeOperationError(
+					context.getNode(),
+					'Provide a sandbox inbox UUID, one recipient and an ISO 8601 start time with timezone.',
+				);
+			}
+			const since = new Date(start).toISOString();
+			const query = { to, since, timeout, subjectContains: subject || undefined };
+			let sent: IDataObject;
+			try {
+				sent = await request<IDataObject>(
+					context,
+					'GET',
+					`/inboxes/${inboxId}/sent/wait-for-captured`,
+					{
+						query,
+						timeout: timeout + 5_000,
+					},
+				);
+			} catch (error) {
+				if (responseStatus(error) === 408) return { found: false, inboxId, recipient: to };
+				throw new NodeApiError(context.getNode(), error as JsonObject);
+			}
+			if (
+				!sent ||
+				typeof sent.id !== 'string' ||
+				!uuid.test(sent.id) ||
+				sent.inboxId !== inboxId ||
+				sent.virtualSend !== true ||
+				sent.transport !== 'PUBLIC_EMAIL' ||
+				!Array.isArray(sent.to) ||
+				!sent.to.some(
+					(address) => typeof address === 'string' && address.toLowerCase() === to.toLowerCase(),
+				) ||
+				typeof sent.createdAt !== 'string' ||
+				!(Date.parse(sent.createdAt) >= Date.parse(since)) ||
+				(subject &&
+					!String(sent.subject ?? '')
+						.toLowerCase()
+						.includes(subject.toLowerCase()))
+			) {
+				throw new NodeOperationError(
+					context.getNode(),
+					'Unexpected sandbox capture. Check the inbox and test filters.',
+				);
+			}
+			const receipt = {
+				id: sent.id,
+				inboxId,
+				recipient: to,
+				createdAt: sent.createdAt,
+				subject: String(sent.subject ?? ''),
+				url: 'https://app.mailslurp.com/emails/sent/' + sent.id,
+			};
+			if (!bool('includeBody')) return { found: true, ...receipt };
+			const raw = await request<IDataObject>(context, 'GET', `/sent/${sent.id}/raw/json`);
+			if (typeof raw?.content !== 'string')
+				throw new NodeOperationError(context.getNode(), 'Missing captured email body.');
+			return { found: true, ...receipt, body: raw.content };
+		}
 		case 'waitEmail': {
 			const timeout = number('timeoutSeconds', 1, 25) * 1000;
 			const query = {

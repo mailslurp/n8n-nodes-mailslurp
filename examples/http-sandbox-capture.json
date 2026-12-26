@@ -1,0 +1,116 @@
+{
+  "name": "MailSlurp | Check an SMTP capture via HTTP",
+  "nodes": [
+    {
+      "id": "8b55520e-c173-4afb-a4ed-0ee29aa98bfd",
+      "name": "Start manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c30de68e-a035-422f-9d32-f6ec382c2bb3",
+      "name": "Test settings",
+      "position": [
+        220,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const inboxId = '10000000-0000-4000-8000-000000000002';\nconst to = 'qa@example.test';\nconst subjectContains = '';\nif (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(inboxId) || !to.trim()) throw Error('Set a sandbox UUID and test recipient');\nreturn [{json:{ inboxId, to, subjectContains, since: new Date().toISOString() }}];"
+      }
+    },
+    {
+      "id": "36119bf2-9239-417f-99fe-20bf87ca3ed6",
+      "name": "Check capture via HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "GET",
+        "url": "={{ 'https://api.mailslurp.com/inboxes/' + $json.inboxId + '/sent/wait-for-captured?timeout=25000&to=' + encodeURIComponent($json.to) + '&since=' + encodeURIComponent($json.since) + ($json.subjectContains ? '&subjectContains=' + encodeURIComponent($json.subjectContains) : '') }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MAILSLURP_HEADER_AUTH",
+          "name": "MailSlurp Header Auth"
+        }
+      }
+    },
+    {
+      "id": "2467f66d-8c7d-40e8-b44b-24361bc2f335",
+      "name": "Return receipt",
+      "position": [
+        660,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { statusCode, data } = $input.first().json;\nconst { inboxId, to, since, subjectContains } = $('Test settings').first().json;\nif (statusCode === 408) return [{json: {found: false, inboxId, recipient: to}}];\nif (statusCode !== 200) throw Error('MailSlurp HTTP ' + statusCode);\nconst sent = JSON.parse(data);\nif (!sent.id || sent.virtualSend !== true || sent.transport !== 'PUBLIC_EMAIL' || sent.inboxId !== inboxId || !sent.to.some(x => x.toLowerCase() === to.toLowerCase()) || !(Date.parse(sent.createdAt) >= Date.parse(since)) || !String(sent.subject ?? '').toLowerCase().includes(subjectContains.toLowerCase())) throw Error('Unexpected capture');\nreturn [{json: {found:true, id:sent.id, inboxId, recipient:to, subject:sent.subject, createdAt:sent.createdAt, url:'https://app.mailslurp.com/emails/sent/' + sent.id}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Start manually": {
+      "main": [
+        [
+          {
+            "node": "Test settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test settings": {
+      "main": [
+        [
+          {
+            "node": "Check capture via HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check capture via HTTP": {
+      "main": [
+        [
+          {
+            "node": "Return receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

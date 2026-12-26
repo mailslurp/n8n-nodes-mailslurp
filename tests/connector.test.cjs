@@ -350,3 +350,37 @@ test('registers account events and passes through a verified placement payload',
 	assert.deepEqual(result.workflowData[0][0].json, expected);
 	assert.ok(webhookName);
 });
+
+const inboxId = '10000000-0000-4000-8000-000000000002';
+const id = '10000000-0000-4000-8000-000000000001';
+const to = 'qa+2@example.test';
+const since = '2026-12-25T00:00:00.000Z';
+const captured = { id, inboxId, to: [to.toUpperCase()], createdAt: since, subject: 'Password Reset',
+  virtualSend: true, transport: 'PUBLIC_EMAIL', body: 'private', bcc: ['hidden'] };
+test('capture waits use scoped, bounded queries and only expose the body by opt-in', async () => {
+	const args = { inboxId, to, since, subject: 'reset', timeoutSeconds: 15 };
+	const { calls, items } = await action('waitCapturedEmail', args, [captured]);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, '/inboxes/' + inboxId + '/sent/wait-for-captured');
+	assert.deepEqual(calls[0].qs, { to, since, subjectContains: 'reset', timeout: 15000 });
+	assert.deepEqual(items, [{ found: true, id, inboxId, recipient: to, createdAt: since,
+		subject: captured.subject, url: 'https://app.mailslurp.com/emails/sent/' + id }]);
+	const full = await action('waitCapturedEmail', { ...args, includeBody: true }, [captured, { content: 'html' }]);
+	assert.equal(full.calls[1].url, '/sent/' + id + '/raw/json');
+	assert.ok(full.calls.every(call => call.method === 'GET'));
+	assert.equal(full.items[0].body, 'html');
+});
+
+test('capture timeout is a branch, unrelated failures and mismatches stop the workflow', async () => {
+	const wait = (response, params = {}) => action('waitCapturedEmail', { inboxId, since, to, includeBody: true, ...params }, [response]);
+	const error = code => Object.assign(new Error('API error'), { statusCode: code });
+	assert.deepEqual((await wait(error(408))).items, [{ found: false, inboxId, recipient: to }]);
+	await assert.rejects(wait(error(404)), /could not be found/);
+	for (const mismatch of [{ inboxId: id }, { virtualSend: false }, { transport: 'SANDBOX_LOCAL' },
+		{ createdAt: '2025-01-01T00:00:00Z' }, { to: ['other@example.test'] }]) {
+		await assert.rejects(wait({ ...captured, ...mismatch }), /Unexpected sandbox/);
+	}
+	for (const invalid of [{ since: 'yesterday' }, { inboxId: '../' }, { to: '' }]) {
+		await assert.rejects(wait(captured, invalid), /Provide a sandbox/);
+	}
+});

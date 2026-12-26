@@ -35,6 +35,10 @@ EOF_CREDENTIALS
     node /test-scripts/n8n-fixture.cjs wait
     n8n execute --id=mailslurpOtpDemo > /tmp/otp-execution.log 2>&1 || { tail -95 /tmp/otp-execution.log; exit 1; }
     node /test-scripts/n8n-fixture.cjs otp
+    for id in msHttpCaptureDemo mailslurpCaptureDemo msHttpCaptureDemoMiss mailslurpCaptureDemoMiss; do
+      n8n execute --id="$id" > /tmp/execution.log 2>&1 || { tail -95 /tmp/execution.log; exit 1; }
+      node /test-scripts/n8n-fixture.cjs capture "$id"
+    done
     for id in mailslurpHttpDemo mailslurpPlacementDemo mailslurpRenderDemo mailslurpWarmupDemo; do
       n8n execute --id="$id" > /tmp/execution.log 2>&1 || { tail -95 /tmp/execution.log; exit 1; }
     done

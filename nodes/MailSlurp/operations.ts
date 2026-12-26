@@ -309,6 +309,20 @@ const resources = [
 				html,
 			),
 			operation(
+				'Wait for Captured Email',
+				'waitCapturedEmail',
+				string('inboxId', 'Sandbox Inbox ID', 'UUID of the virtual inbox'),
+				string('to', 'Recipient', 'Exact To address, unique per parallel test'),
+				string('since', 'Test Started At', 'ISO 8601 timestamp with timezone from before the test'),
+				filterSubject,
+				timeout,
+				boolean(
+					'includeBody',
+					'Include Body',
+					'Whether to return the body, including any sensitive links or codes, in execution data',
+				),
+			),
+			operation(
 				'Wait for Email',
 				'waitEmail',
 				inboxId,

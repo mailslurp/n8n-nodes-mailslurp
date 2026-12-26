@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add Wait for Captured Email with a timeout branch, optional body retrieval and native and HTTP workflow examples.
+
 ## 0.2.0
 
 - Trigger events: Device Preview Finished, Device Preview Reviewed, Inbox Placement Test Finished,
