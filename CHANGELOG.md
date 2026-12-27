@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Add Wait for Captured Email with a timeout branch, optional body retrieval and native and HTTP workflow examples.
 
